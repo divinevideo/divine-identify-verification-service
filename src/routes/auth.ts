@@ -264,9 +264,8 @@ auth.post('/nostr/login', async (c) => {
 // The answer does not depend on CONFIRMATION_GATE: apps act on it only while
 // /platforms reports signin_requires.
 //
-// No replay store: a captured header replays only inside NIP-98's 60 second
-// window, and only ever answers about its own signer, which reveals nothing
-// its holder could not already learn.
+// No replay store. Treat the signed header as a short-lived credential for
+// the signer's access status: it can be reused within ±60 seconds of created_at.
 // Registered for every method so anything but GET gets a 405 here rather than
 // the app-wide 404. CORS preflights never reach it: the middleware answers them.
 auth.all('/confirmation-access', async (c) => {

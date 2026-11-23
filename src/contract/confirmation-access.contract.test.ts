@@ -64,7 +64,7 @@ describe('GET /auth/confirmation-access (unreleased mobile PR)', () => {
     const path = `${PATH}?pubkey=${pubkeyOf(tester)}`
     const res = await ask(env, await nip98(schnorr.utils.randomSecretKey(), `${BASE_URL}${path}`), path)
     expect(res.status).toBe(200)
-    expect((await res.json() as Record<string, unknown>).access).not.toBe('yes')
+    expect(await res.json()).toEqual({ access: 'unavailable' })
   })
 
   it('gives no answer without a valid signature for this URL and GET', async () => {
