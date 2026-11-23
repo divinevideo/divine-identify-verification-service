@@ -75,9 +75,13 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => {})
 })
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
+
+// The middle of a rate-limit minute, for the tests that freeze the clock.
+const FROZEN_NOW = 1_800_000_030
 
 describe('GET /auth/confirmation-access', () => {
   it("answers yes for a tester's own valid signature", async () => {
@@ -131,8 +135,12 @@ describe('GET /auth/confirmation-access', () => {
   })
 
   it('refuses a signature for another URL, another method or a stale time with 401, without asking the access service', async () => {
+    // Frozen, so a second rolling over between signing and checking cannot
+    // bring "61 seconds ahead" inside the 60 second window.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(FROZEN_NOW * 1000)
     const key = schnorr.utils.randomSecretKey()
-    const now = Math.floor(Date.now() / 1000)
+    const now = FROZEN_NOW
     const cases: [string, Partial<{ url: string; method: string; created_at: number }>, RegExp][] = [
       ['another URL', { url: `${ORIGIN}/auth/oauth/revoke` }, /URL does not match/],
       ['another host', { url: 'https://elsewhere.example/auth/confirmation-access' }, /URL does not match/],
@@ -197,17 +205,54 @@ describe('GET /auth/confirmation-access', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses HEAD with 405, even with a valid GET-signed event, without asking the access service', async () => {
+  it('refuses every method but GET with 405, even with a valid GET-signed event, without asking the access service', async () => {
     const key = schnorr.utils.randomSecretKey()
-    const res = await worker.fetch(new Request(ACCESS_URL, {
-      method: 'HEAD',
-      headers: { 'cf-connecting-ip': CLIENT_IP, Authorization: nostrHeader(await signNip98(key)) },
-    }), env())
-    expect(res.status).toBe(405)
-    expect(res.headers.get('Allow')).toBe('GET')
-    expect(res.headers.get('Cache-Control')).toBe('no-store')
-    expect(res.headers.get('Vary') ?? '').toMatch(/(^|,\s*)Authorization(\s*,|$)/i)
+    for (const method of ['HEAD', 'POST', 'PUT', 'DELETE', 'PATCH']) {
+      const res = await worker.fetch(new Request(ACCESS_URL, {
+        method,
+        headers: { 'cf-connecting-ip': CLIENT_IP, Authorization: nostrHeader(await signNip98(key)) },
+      }), env())
+      expect(res.status, method).toBe(405)
+      expect(res.headers.get('Allow'), method).toBe('GET')
+      expect(res.headers.get('Cache-Control'), method).toBe('no-store')
+      expect(res.headers.get('Vary') ?? '', method).toMatch(/(^|,\s*)Authorization(\s*,|$)/i)
+    }
     expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('still answers a CORS preflight, as every route does', async () => {
+    const res = await worker.fetch(new Request(ACCESS_URL, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://divine.video', 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
+    }), env())
+    expect(res.status).toBe(204)
+    expect(res.headers.get('Access-Control-Allow-Origin')).toBe('*')
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('refuses with 503, not the app-wide 500, when the IP limit cannot be read or saved', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const lines: string[] = []
+    const capture = (...args: unknown[]) => { lines.push(args.map(a => String(a)).join(' ')) }
+    vi.spyOn(console, 'info').mockImplementation(capture)
+    vi.spyOn(console, 'error').mockImplementation(capture)
+    // A storage error's message can carry the key it failed on, and the key holds the IP.
+    const failure = () => { throw new Error(`KV PUT failed: 429 Too Many Requests rl:ip:${CLIENT_IP}:1`) }
+    const broken: [string, KVNamespace][] = [
+      ['read', { ...createMockKV(), get: async () => failure() } as unknown as KVNamespace],
+      ['write', { ...createMockKV(), put: async () => failure() } as unknown as KVNamespace],
+    ]
+    for (const [name, kv] of broken) {
+      const res = await ask(env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
+      expect(res.status, name).toBe(503)
+      const body = await res.json() as Record<string, unknown>
+      expect(typeof body.error, name).toBe('string')
+      expect(body, name).not.toHaveProperty('access')
+      expect(res.headers.get('Cache-Control'), name).toBe('no-store')
+    }
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(lines.filter(line => line.startsWith('Confirmation access: '))).toEqual(['Confirmation access: refused, 503', 'Confirmation access: refused, 503'])
+    for (const line of lines) expect(line).not.toContain(CLIENT_IP)
   })
 
   it('answers 429 when the IP limit is hit, before verifying', async () => {
@@ -226,6 +271,9 @@ describe('GET /auth/confirmation-access', () => {
   })
 
   it('counts each request against the IP limit', async () => {
+    // Frozen, so a minute rolling over mid-test cannot start a fresh counter.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(FROZEN_NOW * 1000)
     const kv = createMockKV()
     const key = schnorr.utils.randomSecretKey()
     const e = env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) })

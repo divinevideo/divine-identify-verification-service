@@ -41,6 +41,8 @@ export interface ContractConfig {
   TIKTOK_OAUTH_ENABLED?: string
   /** "off" or unset: what production and this suite run, so the gate never applies. */
   CONFIRMATION_GATE?: string
+  /** Comma-separated pubkeys that have Divine Confirmation without asking any outside service. */
+  CONFIRMATION_TESTERS?: string
 }
 
 export interface ContractEnv {

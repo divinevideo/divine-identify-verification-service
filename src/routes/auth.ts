@@ -267,25 +267,35 @@ auth.post('/nostr/login', async (c) => {
 // No replay store: a captured header replays only inside NIP-98's 60 second
 // window, and only ever answers about its own signer, which reveals nothing
 // its holder could not already learn.
-auth.get('/confirmation-access', async (c) => {
+// Registered for every method so anything but GET gets a 405 here rather than
+// the app-wide 404. CORS preflights never reach it: the middleware answers them.
+auth.all('/confirmation-access', async (c) => {
   // Every answer is about the signer of this request, so none is cached or shared.
   c.header('Cache-Control', 'no-store')
   c.header('Vary', 'Authorization')
   // One line per answer, never the pubkey, the header or the IP.
-  const refuse = (status: 400 | 401 | 405 | 429, error: string) => {
+  const refuse = (status: 400 | 401 | 405 | 429 | 503, error: string) => {
     console.info(`Confirmation access: refused, ${status}`)
     return c.json({ error }, status)
   }
 
-  // Hono also serves HEAD from a GET route, but the event is checked as GET.
+  // The event is checked as GET, so HEAD is refused too.
   if (c.req.method !== 'GET') {
     c.header('Allow', 'GET')
     return refuse(405, 'Method not allowed')
   }
 
   const clientIp = c.req.header('cf-connecting-ip') || 'unknown'
-  const ipLimit = await checkRateLimit(c.env.RATE_LIMIT_KV, RATE_LIMITS.ip, clientIp)
-  if (!ipLimit.allowed) {
+  let ipAllowed: boolean
+  try {
+    ipAllowed = (await checkRateLimit(c.env.RATE_LIMIT_KV, RATE_LIMITS.ip, clientIp)).allowed
+  } catch (err) {
+    // Storage failing must still refuse in this route's shape, not the app-wide 500.
+    // Only the error's kind is logged: its message can carry the key, which holds the IP.
+    console.error('Counting a confirmation access request failed:', err instanceof Error ? err.name : typeof err)
+    return refuse(503, 'Temporarily unavailable, try again shortly')
+  }
+  if (!ipAllowed) {
     return refuse(429, 'Rate limit exceeded')
   }
 
