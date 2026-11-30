@@ -287,7 +287,7 @@ auth.all('/confirmation-access', async (c) => {
   const clientIp = c.req.header('cf-connecting-ip') || 'unknown'
   let ipAllowed: boolean
   try {
-    ipAllowed = (await checkRateLimit(c.env.RATE_LIMIT_KV, RATE_LIMITS.ip, clientIp)).allowed
+    ipAllowed = (await checkRateLimit(c.env.RATE_LIMIT_KV, RATE_LIMITS.access, clientIp)).allowed
   } catch (err) {
     // Storage failing must still refuse in this route's shape, not the app-wide 500.
     // Only the error's kind is logged: its message can carry the key, which holds the IP.

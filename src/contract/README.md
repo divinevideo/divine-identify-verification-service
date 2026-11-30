@@ -38,7 +38,7 @@ An adapter has:
 - Three seeders, the only place internal storage appears:
   - `seedSignIn`: a confirmed sign-in that answers its claim as verified.
   - `seedCachedVerified`: a verified result from an earlier proof check.
-  - `exhaustRateLimit`: makes the `pubkey`, `platform` or `ip` limit read as spent for an id.
+  - `exhaustRateLimit`: makes the `pubkey`, `platform`, `ip` or `access` limit read as spent for an id. `access` is the per-IP limit on the Confirmation access lookup. This worker keeps it apart from `ip`, the counter the other endpoints share.
 
 ### What the target must allow
 

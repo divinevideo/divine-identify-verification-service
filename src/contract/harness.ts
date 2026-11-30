@@ -49,7 +49,7 @@ export interface ContractEnv {
   env: TargetEnv
 }
 
-export type RateLimitKind = 'pubkey' | 'platform' | 'ip'
+export type RateLimitKind = 'pubkey' | 'platform' | 'ip' | 'access'
 
 export interface SeedClaim {
   platform: string

@@ -237,7 +237,7 @@ describe('GET /auth/confirmation-access', () => {
     vi.spyOn(console, 'info').mockImplementation(capture)
     vi.spyOn(console, 'error').mockImplementation(capture)
     // A storage error's message can carry the key it failed on, and the key holds the IP.
-    const failure = () => { throw new Error(`KV PUT failed: 429 Too Many Requests rl:ip:${CLIENT_IP}:1`) }
+    const failure = () => { throw new Error(`KV PUT failed: 429 Too Many Requests rl:access:${CLIENT_IP}:1`) }
     const broken: [string, KVNamespace][] = [
       ['read', { ...createMockKV(), get: async () => failure() } as unknown as KVNamespace],
       ['write', { ...createMockKV(), put: async () => failure() } as unknown as KVNamespace],
@@ -280,6 +280,59 @@ describe('GET /auth/confirmation-access', () => {
     const header = nostrHeader(await signNip98(key))
     for (let i = 0; i < 60; i++) expect((await ask(e, header)).status).toBe(200)
     expect((await ask(e, header)).status).toBe(429)
+  })
+
+  // Sign-in start counts per IP too; with an empty body it answers 400 once past the
+  // limit. Sharing its counter would let a background lookup and a sign-in tap write
+  // the same storage key in one second, which can fail the sign-in (#195), and
+  // spending one budget would refuse the other.
+  function postStart(e: Bindings): Promise<Response> {
+    return Promise.resolve(worker.fetch(new Request(`${ORIGIN}/auth/bluesky/start`, {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': CLIENT_IP, 'Content-Type': 'application/json' },
+      body: '{}',
+    }), e))
+  }
+
+  it('never writes a counter that sign-in start reads', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(FROZEN_NOW * 1000)
+    const base = createMockKV()
+    const read: string[] = []
+    const written: string[] = []
+    const kv = {
+      ...base,
+      get: async (k: string) => { read.push(k); return base.get(k) },
+      put: async (k: string, v: string) => { written.push(k); return base.put(k, v) },
+    } as unknown as KVNamespace
+    const key = schnorr.utils.randomSecretKey()
+    const e = env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) })
+
+    expect((await ask(e, nostrHeader(await signNip98(key)))).status).toBe(200)
+    const lookupWrites = [...written]
+    read.length = 0
+    await postStart(e)
+
+    expect(lookupWrites).not.toHaveLength(0)
+    expect(read).not.toHaveLength(0)
+    expect(lookupWrites.filter(k => read.includes(k))).toEqual([])
+  })
+
+  it('keeps its own budget: a spent lookup limit leaves sign-in start alone, and the reverse', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(FROZEN_NOW * 1000)
+    const key = schnorr.utils.randomSecretKey()
+    const header = nostrHeader(await signNip98(key))
+
+    const lookupsFirst = env({ RATE_LIMIT_KV: createMockKV(), CONFIRMATION_TESTERS: pubkeyOf(key) })
+    for (let i = 0; i < 60; i++) expect((await ask(lookupsFirst, header)).status).toBe(200)
+    expect((await ask(lookupsFirst, header)).status).toBe(429)
+    expect((await postStart(lookupsFirst)).status).toBe(400)
+
+    const startsFirst = env({ RATE_LIMIT_KV: createMockKV(), CONFIRMATION_TESTERS: pubkeyOf(key) })
+    for (let i = 0; i < 60; i++) expect((await postStart(startsFirst)).status).toBe(400)
+    expect((await postStart(startsFirst)).status).toBe(429)
+    expect((await ask(startsFirst, header)).status).toBe(200)
   })
 
   it('sets Cache-Control: no-store and Vary: Authorization', async () => {

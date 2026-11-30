@@ -75,10 +75,10 @@ describe('GET /auth/confirmation-access (unreleased mobile PR)', () => {
     await expectNoAnswer(await ask(env, await nip98(key, `${BASE_URL}${PATH}`, 'POST')))
   })
 
-  it('gives no answer once the IP limit is spent', async () => {
+  it('gives no answer once its IP limit is spent', async () => {
     const key = schnorr.utils.randomSecretKey()
     const { env } = adapter.env({ CONFIRMATION_TESTERS: pubkeyOf(key) })
-    await adapter.exhaustRateLimit(env, 'ip', CLIENT_IP)
+    await adapter.exhaustRateLimit(env, 'access', CLIENT_IP)
     await expectNoAnswer(await ask(env, await nip98(key)))
   })
 })
