@@ -11,7 +11,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 - Linking an outside account to a Divine profile by **signing in** (Bluesky, X, YouTube, TikTok) becomes part of **Divine Confirmation**.
 - Linking by **proof post** stays free for everyone.
 - How Confirmation is offered (its own product, or part of the Supporter membership) is open: see question 1.
-- Nobody already using sign-in links is cut off without a free way back. Bluesky links made before the 2026-11-23 deploy keep their 30-day expiry; signing in once more while the gate is still off gives a link that lasts until it is unlinked, at no cost.
+- Nobody already using sign-in links is cut off without a free way back. Bluesky links made before the 2026-11-23 deploy keep their 30-day expiry; signing in once more before the gate is on (while it is off or in shadow) gives a link that lasts until it is unlinked, at no cost.
 
 ## Done
 
@@ -36,13 +36,13 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **3. Check by hand** (Matt): divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app" (all but the three states listed there that need a verifier with the gate on), with the screenshots posted on divine-mobile #11123.
 
-**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
+**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off or in shadow gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
 
 **5. How Confirmation is offered, and the access answer** (rabble, in divine-supporters). See the questions below.
 
 **6. Privacy policy:** account linking and purchases. Start this early: Google, TikTok, Meta and both app stores read the privacy policy during review, and divine.video/privacy names no linked platforms today.
 
-**7. Shadow, then on** (Matt): run the gate in shadow mode for a while and read the logs, then switch it on. The store review in step 8 needs the gate on, so it has to be on before that release is submitted for review.
+**7. Shadow, then on** (Matt): run the gate in shadow mode for a while and read the logs, then switch it on. In shadow nothing is refused, and Bluesky links confirmed then are never checked for Confirmation later, so they stay free until unlinked, like links made while the gate is off. The store review in step 8 needs the gate on, so it has to be on before that release is submitted for review.
 
 **8. App release** (mobile team). The app's screens sit behind an internal flag until then. The release that carries the purchase has to ship with the flag on and the gate on, because both app stores need a reviewer to be able to reach and use what they're reviewing. The three strings people see before then also need translating.
 
