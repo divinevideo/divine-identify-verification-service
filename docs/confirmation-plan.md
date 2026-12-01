@@ -11,7 +11,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 - Linking an outside account to a Divine profile by **signing in** (Bluesky, X, YouTube, TikTok) becomes part of **Divine Confirmation**.
 - Linking by **proof post** stays free for everyone.
 - How Confirmation is offered (its own product, or part of the Supporter membership) is open: see question 1.
-- Nobody already using sign-in links is cut off without a free way back. Bluesky links made before the change keep their 30-day expiry; signing in once more while the gate is still off gives a link that lasts until it is unlinked, at no cost.
+- Nobody already using sign-in links is cut off without a free way back. Bluesky links made before the 2026-11-23 deploy keep their 30-day expiry; signing in once more while the gate is still off gives a link that lasts until it is unlinked, at no cost.
 
 ## Done
 
@@ -36,7 +36,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **3. Check by hand** (Matt): divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app", with the screenshots posted on divine-mobile #11123.
 
-**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before #193 keep their 30-day expiry. Signing in again while the gate is off gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
+**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
 
 **5. How Confirmation is offered, and the access answer** (rabble, in divine-supporters). See the questions below.
 
