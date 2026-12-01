@@ -42,9 +42,9 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **6. Privacy policy:** account linking and purchases. Start this early: Google, TikTok, Meta and both app stores read the privacy policy during review, and divine.video/privacy names no linked platforms today.
 
-**7. App release** (mobile team). The app's screens sit behind an internal flag until then. The release that carries the purchase has to ship with the flag on and the gate on, because both app stores need a reviewer to be able to reach and use what they're reviewing. The three strings people see before then also need translating.
+**7. Shadow, then on** (Matt): run the gate in shadow mode for a while and read the logs, then switch it on. The store review in step 8 needs the gate on, so it has to be on before that release is submitted for review.
 
-**8. Shadow, then on** (Matt): run the gate in shadow mode for a while and read the logs, then switch it on.
+**8. App release** (mobile team). The app's screens sit behind an internal flag until then. The release that carries the purchase has to ship with the flag on and the gate on, because both app stores need a reviewer to be able to reach and use what they're reviewing. The three strings people see before then also need translating.
 
 **Alongside all of this: platform reviews.** Each platform except Bluesky has its own approval before its sign-in can open to everyone, and the app stores review the purchase. Some take weeks, so they start now and run in parallel. See "Platform reviews".
 
@@ -64,7 +64,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 - A signed-in account can ask the verifier about itself only, proven by a signed request. Nothing in the request can name another account.
 - Accounts on the tester list get "yes", which is how platform reviewers reach the sign-in flow.
 
-**The app**, behind an internal flag until the release in step 7:
+**The app**, behind an internal flag until the release in step 8:
 - Without Confirmation, the sign-in button becomes a short card with a "Get Divine Confirmation" button, and the proof post stays right below.
 - A refusal at confirm opens a sheet offering Confirmation or a proof post. It keeps the sign-in, so approving again afterwards needs no second sign-in.
 - A lapsed link shows "Needs Confirmation" with a Renew action.
@@ -121,7 +121,7 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 [App modes](https://developers.facebook.com/docs/development/build-and-test/app-modes), [Business Verification](https://developers.facebook.com/docs/development/release/business-verification), [App Review](https://developers.facebook.com/docs/resp-plat-initiatives/individual-processes/app-review)
 
 **App Store and Google Play: the purchase.**
-- **Apple:** unlocking a feature must use in-app purchase (3.1.1), with a way to restore purchases; the first in-app purchase of a type ships with a new app version; review needs a demo account that doesn't expire, notes on how to reach the feature, and the server running. New features must be reachable for review (2.3.1) and nothing may be hidden (2.5.19), which is why step 7 ships with the flag on.
+- **Apple:** unlocking a feature must use in-app purchase (3.1.1), with a way to restore purchases; the first in-app purchase of a type ships with a new app version; review needs a demo account that doesn't expire, notes on how to reach the feature, and the server running. New features must be reachable for review (2.3.1) and nothing may be hidden (2.5.19), which is why step 8 ships with the flag on.
 - **Google Play:** Play Billing is required for digital features; license testers test purchases; reviewer credentials go under App access; the Data safety form has to cover linked accounts.
 - **One open question, Apple 5.1.1(v):** "The app must also include a mechanism to revoke social network credentials and disable data access between the app and social network from within the app. An app may not store credentials or tokens to social networks off of the device and may only use such credentials or tokens to directly connect to the social network from the app itself while the app is in use."
   - The verifier stores no social tokens: it reads the account once and keeps only the link, and unlinking in the app removes the link.
