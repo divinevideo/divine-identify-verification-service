@@ -34,7 +34,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **2. Deploy the verifier again once #194 merges** (Matt).
 
-**3. Check by hand** (Matt): divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app", with the screenshots posted on divine-mobile #11123.
+**3. Check by hand** (Matt): divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app" (all but the three states listed there that need a verifier with the gate on), with the screenshots posted on divine-mobile #11123.
 
 **4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
 
@@ -72,7 +72,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 - **Where the app gets its answer:** from the verifier, so there's one source of truth, the same one the gate uses.
   - The check is passive: opening the screen never makes an external signer such as Amber ask for approval. People who use one without having granted that permission see the sign-in button, and get the offer only if a sign-in is refused.
   - When the answer can't be had, the app shows sign-in as today. The server stays the backstop.
-- **Testing:** in developer mode, one setting forces each access answer, and another ("Act as if Confirmation is required") makes the app treat sign-in as needing Confirmation while the production gate is off. Together they reach every state, on any build, before launch. The verifier still approves every sign-in, so a refusal at confirm can't be previewed this way.
+- **Testing:** in developer mode, one setting forces each access answer, and another ("Act as if Confirmation is required") makes the app treat sign-in as needing Confirmation while the production gate is off. Together they reach most states, on any build, before launch. They don't change what the verifier answers, and while the gate is off it approves every sign-in and never marks a link as needing Confirmation, so three states need a verifier with the gate on: the two refusals at confirm (no Confirmation, and "couldn't check") and a saved link's "Needs Confirmation".
 - **No offer where sign-in can't work** (iOS below 17.4). Where a build can't offer it, a line says where to get it instead.
 
 ## Platform reviews
