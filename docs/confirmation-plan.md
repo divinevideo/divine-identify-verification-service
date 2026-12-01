@@ -103,7 +103,7 @@ How review goes for each platform, from each platform's own documentation (read 
 - a justification for the scope, including why a narrower one won't do (none returns the channel id);
 - an English demo video, unlisted on YouTube, showing the consent screen with the app's name, the address bar with the OAuth client id, and what the scope is used for.
 
-Sign in with Google (divine-mobile #11396, in review, for #11392) already uses OAuth clients in an existing Google Cloud project; whether YouTube joins it is question 6. Quota is not a concern: a sign-in costs 1 unit of the 10,000-a-day default. Still to read before submitting: the YouTube API Services terms and developer policies. [Verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), [unverified apps](https://support.google.com/cloud/answer/7454865), [quota](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits)
+Sign in with Google (divine-mobile #11396, merged 2026-11-30) already uses OAuth clients in an existing Google Cloud project; whether YouTube joins it is question 6. Quota is not a concern: a sign-in costs 1 unit of the 10,000-a-day default. Still to read before submitting: the YouTube API Services terms and developer policies. [Verification](https://developers.google.com/identity/protocols/oauth2/production-readiness/sensitive-scope-verification), [unverified apps](https://support.google.com/cloud/answer/7454865), [quota](https://developers.google.com/youtube/v3/guides/quota_and_compliance_audits)
 
 **TikTok.** Login Kit with `user.info.basic` and `user.info.profile`. The submission needs:
 - a demo video of the whole flow (up to five, 50 MB each);
