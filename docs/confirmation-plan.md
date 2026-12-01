@@ -46,7 +46,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **8. App release** (mobile team). The app's screens sit behind an internal flag until then. The release that carries the purchase has to ship with the flag on and the gate on, because both app stores need a reviewer to be able to reach and use what they're reviewing. The three strings people see before then also need translating.
 
-**Alongside all of this: platform reviews.** Each platform except Bluesky has its own approval before its sign-in can open to everyone, and the app stores review the purchase. Some take weeks, so they start now and run in parallel. See "Platform reviews".
+**Alongside all of this: platform reviews.** Each platform except Bluesky and X has its own approval before its sign-in can open to everyone (X needs only a developer account and an app set up), and the app stores review the purchase. Some take weeks, so they start now and run in parallel. See "Platform reviews".
 
 ## How it works when finished
 
