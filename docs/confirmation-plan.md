@@ -66,7 +66,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **The app**, behind an internal flag until the release in step 8:
 - Without Confirmation, the sign-in button becomes a short card with a "Get Divine Confirmation" button, and the proof post stays right below.
-- A refusal at confirm opens a sheet offering Confirmation or a proof post. It keeps the sign-in, so approving again afterwards needs no second sign-in.
+- A refusal at confirm opens a sheet offering Confirmation or a proof post. It keeps the sign-in, so approving again afterwards needs no second sign-in, but only within 10 minutes of signing in, which is how long the verifier holds a sign-in. A "no" is also remembered for 60 seconds, so approving again within a minute of the refusal is refused again, even right after a purchase.
 - A lapsed link shows "Needs Confirmation" with a Renew action.
 - The purchase screen is a placeholder until step 5 is settled.
 - **Where the app gets its answer:** from the verifier, so there's one source of truth, the same one the gate uses.
