@@ -41,13 +41,15 @@ export interface ContractConfig {
   TIKTOK_OAUTH_ENABLED?: string
   /** "off" or unset: what production and this suite run, so the gate never applies. */
   CONFIRMATION_GATE?: string
+  /** Comma-separated pubkeys that have Divine Confirmation without asking any outside service. */
+  CONFIRMATION_TESTERS?: string
 }
 
 export interface ContractEnv {
   env: TargetEnv
 }
 
-export type RateLimitKind = 'pubkey' | 'platform' | 'ip'
+export type RateLimitKind = 'pubkey' | 'platform' | 'ip' | 'access'
 
 export interface SeedClaim {
   platform: string

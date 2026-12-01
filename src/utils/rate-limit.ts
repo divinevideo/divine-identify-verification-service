@@ -7,6 +7,10 @@ interface RateLimitConfig {
 
 export const RATE_LIMITS = {
   ip: { limit: 60, prefix: 'rl:ip' } as RateLimitConfig,
+  // The Confirmation access lookup's own per-IP count, apart from `ip`. Apps make the
+  // lookup in the background, so sharing `ip` would let it and a sign-in tap write the
+  // same key in one second, which can fail the sign-in (#195).
+  access: { limit: 60, prefix: 'rl:access' } as RateLimitConfig,
   // Counted per check, unlike `ip`, because one request can make many checks.
   // 20 lets one full list of linked accounts be checked from one address.
   address: { limit: 20, prefix: 'rl:ipchk' } as RateLimitConfig,

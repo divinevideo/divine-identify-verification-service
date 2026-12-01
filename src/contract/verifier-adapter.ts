@@ -11,7 +11,7 @@ import { failEveryFetch, type ContractAdapter, type ContractConfig, type Contrac
 const configNamesAreBindings: [Exclude<keyof ContractConfig, keyof Bindings>] extends [never] ? true : false = true
 void configNamesAreBindings
 
-const RATE_LIMIT_PREFIXES: Record<RateLimitKind, string> = { pubkey: 'rl:pk', platform: 'rl:plat', ip: 'rl:ip' }
+const RATE_LIMIT_PREFIXES: Record<RateLimitKind, string> = { pubkey: 'rl:pk', platform: 'rl:plat', ip: 'rl:ip', access: 'rl:access' }
 // Rate-limit counters are keyed by a time window, so a spent limit is matched
 // by prefix and id rather than by the full key.
 const spentLimits = new WeakMap<object, string[]>()
