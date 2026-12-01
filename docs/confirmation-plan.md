@@ -81,7 +81,7 @@ How review goes for each platform, from each platform's own documentation (read 
 
 **What applies to all of them**
 - **A reviewer has to be able to reach the sign-in.** Meta: "If we are unable to access your app to test it, your entire submission will be rejected." Apple asks for a demo account that doesn't expire. Each review gets its own test Divine account and written steps from opening the app (or the verifier page) to finishing the sign-in.
-- **Run them while the gate is off, where possible.** Then a reviewer reaches sign-in directly. Once the gate is on, each reviewer's test account goes on the verifier's tester list (`CONFIRMATION_TESTERS`).
+- **Run them while the gate is off, where possible.** Then a reviewer reaches sign-in directly. Once the gate is on, each sign-in reviewer's test account (Google, TikTok, Meta) goes on the verifier's tester list (`CONFIRMATION_TESTERS`). Not the store reviewers': a tester gets "yes" from the access check, so the app shows them plain sign-in and never the offer, and they couldn't reach the purchase. How a store reviewer's test purchase reaches divine-supporters, so their sign-in then passes, isn't settled yet.
 - **The verifier's web page is the surface to show** for TikTok and Instagram. Instagram Login supports only web and mobile web, and TikTok's submission already uses the verifier page.
 - **The privacy policy comes first.** Google, TikTok and Meta all need a privacy policy URL that covers what we read; see step 6.
 
