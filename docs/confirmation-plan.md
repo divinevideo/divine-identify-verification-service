@@ -144,4 +144,4 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 
 - **Confirmation as part of Supporter:** the gate's one access function changes, nothing else in the verifier.
 - **Proof posts gated too:** more than a switch. The access check runs only for sign-in links, when one is confirmed and when a saved one is read. Proof posts, Bluesky identity-link records and remembered results (kept up to 24 hours) are verified without it, so each would need a check of its own.
-- **Different lapse or grandfathering rules:** each is a single rule in the verifier.
+- **Different lapse or grandfathering rules:** a shorter lifetime is a single rule in the verifier. A longer one, or keeping links already stored, also means saving those records again: each record's expiry is set when it is saved, which is why Bluesky links from before the 2026-11-23 deploy still expire after 30 days.
