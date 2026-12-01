@@ -57,7 +57,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **Bluesky links that last until unlinked.**
 - Only confirmed links saved with the account's DID are kept. X, YouTube and TikTok keep 30 days, and so does a Bluesky link without its DID, because it can't be checked against the account.
-- An account check never changes the stored record. A deleted, deactivated, suspended or taken-down account stops counting at once, and counts again if a later check finds it active. Bluesky's own spec says even deleted or taken-down accounts are often restored.
+- An account check never changes the stored record. A deleted, deactivated, suspended or taken-down account stops counting within an hour (the host's "active" answer is reused for up to an hour), and counts again if a later check finds it active. Bluesky's own spec says even deleted or taken-down accounts are often restored.
 - Records are never re-saved when a badge check reads them, so a briefly stale read can't undo an unlink.
 
 **Checking your own access.**
