@@ -143,5 +143,5 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 ## What would change this plan
 
 - **Confirmation as part of Supporter:** the gate's one access function changes, nothing else in the verifier.
-- **Proof posts gated too:** the access check already sits at the one point every link passes.
+- **Proof posts gated too:** more than a switch. The access check runs only for sign-in links, when one is confirmed and when a saved one is read. Proof posts, Bluesky identity-link records and remembered results (kept up to 24 hours) are verified without it, so each would need a check of its own.
 - **Different lapse or grandfathering rules:** each is a single rule in the verifier.
