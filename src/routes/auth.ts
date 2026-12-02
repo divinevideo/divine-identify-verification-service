@@ -463,8 +463,9 @@ function finishSignIn(c: Context<{ Bindings: Bindings }>, platform: OAuthPlatfor
     // reporting it linked.
     if (refusedWhileOff) Object.assign(params, unfinishedSignIn('signin_unavailable', 'Sign-in links for this platform are switched off right now.'))
     // While the gate is shadow or on nothing was saved, so nothing is linked.
-    // The global gate only, like holdSignIn: the answer must not depend on
-    // whether the unproven pubkey is listed in CONFIRMATION_REQUIRED.
+    // The global gate only, unlike holdSignIn's save: this answer must not
+    // depend on whether the unproven pubkey is listed in CONFIRMATION_REQUIRED,
+    // so a listed account's skipped save is answered like any other.
     else if (confirmationGate(c.env) === 'off') params.oauth_verified = 'true'
   }
   const confirm = result.confirmCode ? { code: result.confirmCode, placement: confirmCodePlacement(c.env) } : undefined

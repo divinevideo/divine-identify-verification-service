@@ -448,6 +448,18 @@ describe('which marked records count', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  // Marked records are only ever saved through /auth/confirm, so an unconfirmed one never counts, whatever the modes.
+  it.each([
+    ['gate on', { CONFIRMATION_GATE: 'on' }],
+    ['gate off, listed account', { CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY }],
+    ['gate off, unlisted account', { CONFIRMATION_GATE: 'off' }],
+  ] as const)('%s: an unconfirmed marked record does not count even when the owner has access, and asks nothing', async (_label, vars) => {
+    answer({ isActive: true })
+    const { env } = seeded(vars, { ...marked, confirmed: undefined })
+    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'none' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('gate off: an unlisted account\'s marked record counts without an access fetch while another account is listed', async () => {
     answer({ isActive: false })
     const { env } = seeded({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'cd'.repeat(32) }, marked)

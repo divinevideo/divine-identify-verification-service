@@ -5,7 +5,7 @@ import { getOAuthVerification, storeOAuthVerification, oauthVerificationKey } fr
 import { forgetHandleLookup } from './signin-account'
 import { forgetBlueskyAccountStatus } from './bluesky-account-status'
 import { signInConfirmationMode, newConfirmCode, storePendingSignIn, type SignedInAccount } from './confirm'
-import { confirmationGate, confirmationGateFor, isConfirmationRequiredFor } from './confirmation-gate'
+import { confirmationGateFor, isConfirmationRequiredFor } from './confirmation-gate'
 import { confirmationAccess, type ConfirmationAccess } from './confirmation-access'
 import { signInIsCurrent } from './signin-lifetime'
 import { signInLinksAreOff } from './signin-switch'
@@ -116,10 +116,11 @@ export type SignInStanding = { counted: OAuthVerification } | { counted: null; r
  * lasts. A record also doesn't count while its platform's links are switched
  * off (signin-switch.ts). A record saved while the Confirmation gate was on
  * for its owner (access_required: the gate was on, or the owner was listed in
- * CONFIRMATION_REQUIRED) counts only while its owner has Confirmation and the
- * gate is still on for them; an unavailable access check counts. Records are
- * never deleted here, so a link counts again once access returns, or once the
- * gate is turned off and the owner is no longer listed.
+ * CONFIRMATION_REQUIRED) counts only if it was confirmed, and only while its
+ * owner has Confirmation and the gate is still on for them; an unavailable
+ * access check counts. Records are never deleted here, so a link counts again
+ * once access returns, or once the gate is turned off and the owner is no
+ * longer listed.
  */
 export async function signInStanding(
   env: Bindings,
@@ -133,6 +134,9 @@ export async function signInStanding(
   const record = await getOAuthVerification(env.CACHE_KV, platform, identity, pubkey)
   if (!record) return none
   if (signInConfirmationMode(env) === 'required' && record.confirmed !== true) return none
+  // Marked records are only ever saved through /auth/confirm, so an unconfirmed
+  // one never counts, whatever the modes. Checked before any access fetch.
+  if (record.access_required === true && record.confirmed !== true) return none
   if (!signInIsCurrent(record, Math.floor(Date.now() / 1000))) return none
   if (record.access_required === true && confirmationGateFor(env, pubkey) === 'on') {
     const access = await accessFor(pubkey)
@@ -167,11 +171,12 @@ export async function holdSignIn(env: Bindings, state: OAuthState, account: Sign
     // While the gate is shadow or on, /auth/confirm is the only route that
     // saves a record: it checks Confirmation only after the owner has proved
     // their key. state.pubkey is unproven here, so checking it would reveal
-    // whether any pubkey has Confirmation. The global gate only, never the
-    // CONFIRMATION_REQUIRED list: what this answers must not reveal whether
-    // the pubkey is listed. saveSignIn marks a listed account's record instead,
-    // so it is held back when read until its owner has Confirmation.
-    if (confirmationGate(env) === 'off') await saveSignIn(env, state.pubkey, account, null)
+    // whether any pubkey has Confirmation. An account listed in
+    // CONFIRMATION_REQUIRED is treated the same, so its unconfirmed sign-in is
+    // never saved either. Skipping the save is silent: the callback's answer
+    // (finishSignIn) stays on the global gate, so nothing it returns depends
+    // on whether the unproven pubkey is listed.
+    if (confirmationGateFor(env, state.pubkey) === 'off') await saveSignIn(env, state.pubkey, account, null)
   }
   let confirmCode: string | undefined
   if (state.startCheck) {

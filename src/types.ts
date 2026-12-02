@@ -90,8 +90,9 @@ export interface OAuthVerification {
   // Stored with no expiry (#90). Set only by storeOAuthVerification, for confirmed Bluesky records.
   kept?: true
   // Saved while the Confirmation gate was on for the owner (the gate was on, or the
-  // owner was listed in CONFIRMATION_REQUIRED), so it counts only while the owner has
-  // Confirmation and the gate is still on for them. Records without it are never checked.
+  // owner was listed in CONFIRMATION_REQUIRED), so it counts only if confirmed, and only
+  // while the owner has Confirmation and the gate is still on for them. Records without
+  // it are never checked.
   access_required?: true
 }
 

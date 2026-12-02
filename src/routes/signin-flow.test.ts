@@ -335,7 +335,7 @@ describe('a finished sign-in started with a start check', () => {
   })
 
   // The pubkey a sign-in names is unproven until /auth/confirm, so nothing the callback answers may depend on
-  // whether it is listed in CONFIRMATION_REQUIRED. The saved record is marked instead, and held back when read.
+  // whether it is listed in CONFIRMATION_REQUIRED. A listed account's unconfirmed sign-in is silently not saved.
   describe('optional mode, gate off, listed account', () => {
     const listedEnv = () => baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
     // Another account is listed, so the only difference from listedEnv is whether this sign-in's pubkey is.
@@ -364,33 +364,43 @@ describe('a finished sign-in started with a start check', () => {
       expect(accessCalls(listedStub)).toEqual([])
     })
 
-    it('saves the unconfirmed record marked access_required, where an unlisted account\'s is unmarked', async () => {
+    it.each([
+      ['without', { returnUrl: PAGE_RETURN }],
+      ['with', { returnUrl: PAGE_RETURN, startCheck: START_CHECK }],
+    ] as const)('a sign-in %s a start check saves no record for a listed account, where an unlisted account\'s unconfirmed record is saved unmarked', async (_label, state) => {
       const listed = listedEnv()
-      await finishWithState('twitter', listed, { returnUrl: PAGE_RETURN })
+      await finishWithState('twitter', listed, state)
+      for (const key of recordKeysFor('twitter', PUBKEY)) expect(await listed.CACHE_KV.get(key)).toBeNull()
       const unlisted = unlistedEnv()
-      await finishWithState('twitter', unlisted, { returnUrl: PAGE_RETURN })
-      const saved = async (env: Bindings) => JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))) as string)
-      expect(await saved(listed)).toMatchObject({ access_required: true })
-      expect((await saved(listed)).confirmed).toBeUndefined()
-      expect((await saved(unlisted)).access_required).toBeUndefined()
+      await finishWithState('twitter', unlisted, state)
+      const saved = JSON.parse((await unlisted.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))) as string)
+      expect(saved.confirmed).toBeUndefined()
+      expect(saved.access_required).toBeUndefined()
     })
 
-    it.each([
-      ['no', { verified: false, code: 'signin_needs_confirmation' }],
-      ['yes', { verified: true, method: 'oauth' }],
-    ] as const)('a /verify check of the saved link, with access %s, answers %j', async (answer, expected) => {
-      const env = listedEnv()
+    // Signs in, then asks /verify about the twitter:jack sign-in link for PUBKEY, with the access service saying yes.
+    async function verifiedAfterSignIn(env: Bindings) {
       await finishWithState('twitter', env, { returnUrl: PAGE_RETURN })
       const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input) === `${GATE_ENV.CONFIRMATION_ACCESS_URL}/${PUBKEY}`
-        ? jsonResponse({ isActive: answer === 'yes' })
+        ? jsonResponse({ isActive: true })
         : new Response('', { status: 404 }))
       vi.stubGlobal('fetch', fetcher)
       const res = await worker.fetch(new Request(`${BASE}/verify/single`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY }),
       }), env)
-      expect(await res.json()).toMatchObject(expected)
-      expect(accessCalls(fetcher)).toHaveLength(1)
+      return { result: await res.json() as Record<string, unknown>, fetcher }
+    }
+
+    it('a listed account\'s sign-in link does not count at /verify, even when its owner has Confirmation', async () => {
+      const { result } = await verifiedAfterSignIn(listedEnv())
+      expect(result.verified).toBe(false)
+    })
+
+    it('an unlisted account\'s sign-in link still counts at /verify, with no access fetch', async () => {
+      const { result, fetcher } = await verifiedAfterSignIn(unlistedEnv())
+      expect(result).toMatchObject({ verified: true, method: 'oauth' })
+      expect(accessCalls(fetcher)).toEqual([])
     })
   })
 
