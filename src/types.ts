@@ -89,8 +89,9 @@ export interface OAuthVerification {
   confirm_created_at?: number
   // Stored with no expiry (#90). Set only by storeOAuthVerification, for confirmed Bluesky records.
   kept?: true
-  // Saved while the Confirmation gate was on, so it counts only while the
-  // owner has Confirmation and the gate is on. Records without it are never checked.
+  // Saved while the Confirmation gate was on for the owner (the gate was on, or the
+  // owner was listed in CONFIRMATION_REQUIRED), so it counts only while the owner has
+  // Confirmation and the gate is still on for them. Records without it are never checked.
   access_required?: true
 }
 
@@ -193,4 +194,7 @@ export interface SignInCallbackResult {
   identity?: string
   // The one-time code the owner confirms with, for a sign-in started with a start check.
   confirmCode?: string
+  // The Divine account the sign-in was started for (unproven until confirmed). Set on success, so the callback
+  // makes the same per-account Confirmation check holdSignIn made before reporting it linked. Never logged.
+  pubkey?: string
 }

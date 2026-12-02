@@ -333,6 +333,33 @@ describe('a finished sign-in started with a start check', () => {
     expect(await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))).not.toBeNull()
   })
 
+  it('optional mode, gate off, listed account: holds the sign-in under a code, saves no record, makes no access fetch, and does not say oauth_verified', async () => {
+    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
+    const stub = callbackFetchFor('twitter')
+    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN, startCheck: START_CHECK }, stub)
+    expect(new URLSearchParams(location.hash.slice(1)).get('oauth_confirm')).toMatch(CODE)
+    expect(location.searchParams.get('oauth_verified')).toBeNull()
+    for (const key of recordKeysFor('twitter', PUBKEY)) expect(await env.CACHE_KV.get(key)).toBeNull()
+    expect(accessCalls(stub)).toEqual([])
+  })
+
+  it('optional mode, gate off, listed account: an installed-app sign-in (no start check) saves nothing and is not reported as linked', async () => {
+    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
+    const stub = callbackFetchFor('twitter')
+    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN }, stub)
+    expect(location.searchParams.get('oauth_verified')).toBeNull()
+    expect(location.hash).not.toContain('oauth_confirm')
+    for (const key of recordKeysFor('twitter', PUBKEY)) expect(await env.CACHE_KV.get(key)).toBeNull()
+    expect(accessCalls(stub)).toEqual([])
+  })
+
+  it('optional mode, gate off: an unlisted account still saves the unconfirmed record and says oauth_verified while another account is listed', async () => {
+    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'b'.repeat(64), ...GATE_ENV })
+    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN })
+    expect(location.searchParams.get('oauth_verified')).toBe('true')
+    expect(await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))).not.toBeNull()
+  })
+
   // A sign-in started before the switch was set can come back after it.
   it('optional mode: a sign-in returning while its platform is switched off saves no record and is not reported as linked', async () => {
     const env = baseEnv({ SIGNIN_LINKS_OFF: 'twitter' })
@@ -1128,5 +1155,110 @@ describe('POST /auth/confirm with the Confirmation gate', () => {
     expect(info.mock.calls).toContainEqual(['twitter sign-in confirmation refused: confirmation_required'])
     const logged = JSON.stringify(info.mock.calls)
     for (const secret of [s.pubkey, s.code, 'jack']) expect(logged).not.toContain(secret)
+  })
+
+  // An account listed in CONFIRMATION_REQUIRED (a store reviewer) needs Confirmation whatever the gate mode.
+  describe('listed account', () => {
+    // A pubkey that is never the signer's: startedAndFinished makes a fresh key each time.
+    const SOMEONE_ELSE = 'c'.repeat(64)
+
+    it.each(PLATFORMS)('%s, gate off: refuses a non-holder with 403 confirmation_required and saves nothing', async (platform) => {
+      const env = gateEnv(platform, 'off')
+      const { s, body } = await ready(platform, env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      vi.stubGlobal('fetch', accessService('no'))
+      expect(await confirm(env, body)).toEqual({ status: 403, json: GATE_REFUSAL })
+      for (const key of recordKeysFor(platform, s.pubkey)) expect(await env.CACHE_KV.get(key)).toBeNull()
+    })
+
+    it.each([['a 500', 'error'], ['a network error', 'throw']] as const)(
+      'gate off: %s refuses with 503 confirmation_unavailable and saves nothing', async (_label, answer) => {
+        const env = gateEnv('twitter', 'off')
+        const { s, body } = await ready('twitter', env)
+        env.CONFIRMATION_REQUIRED = s.pubkey
+        vi.stubGlobal('fetch', accessService(answer))
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        expect(await confirm(env, body)).toEqual({ status: 503, json: GATE_UNAVAILABLE })
+        for (const key of recordKeysFor('twitter', s.pubkey)) expect(await env.CACHE_KV.get(key)).toBeNull()
+      },
+    )
+
+    it('gate off: an unconfigured access service refuses with 503 confirmation_unavailable, without a fetch', async () => {
+      const env = gateEnv('twitter', 'off', { CONFIRMATION_ACCESS_URL: undefined })
+      const { s, body } = await ready('twitter', env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      const fetcher = noFetch()
+      vi.stubGlobal('fetch', fetcher)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      expect(await confirm(env, body)).toEqual({ status: 503, json: GATE_UNAVAILABLE })
+      expect(fetcher).not.toHaveBeenCalled()
+    })
+
+    it('gate off: a holder confirms, every saved record is marked, and the check is logged as listed without identifying anyone', async () => {
+      const env = gateEnv('bluesky', 'off')
+      const { s, body } = await ready('bluesky', env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      vi.stubGlobal('fetch', accessService('yes'))
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      expect(await confirm(env, body)).toEqual({ status: 200, json: { linked: true, platform: 'bluesky', identity: BLUESKY_HANDLE } })
+      for (const key of recordKeysFor('bluesky', s.pubkey)) expect(JSON.parse((await env.CACHE_KV.get(key)) as string).access_required).toBe(true)
+      expect(info.mock.calls).toContainEqual(['bluesky confirmation check (on, listed): pass'])
+      const logged = JSON.stringify(info.mock.calls)
+      for (const secret of [s.pubkey, s.code, BLUESKY_HANDLE, BLUESKY_DID]) expect(logged).not.toContain(secret)
+    })
+
+    it('gate off: an unlisted account confirms with no access fetch and an unmarked record while another account is listed', async () => {
+      const env = gateEnv('twitter', 'off', { CONFIRMATION_REQUIRED: SOMEONE_ELSE })
+      const { s, body } = await ready('twitter', env)
+      const fetcher = noFetch()
+      vi.stubGlobal('fetch', fetcher)
+      expect(await confirm(env, body)).toEqual({ status: 200, json: { linked: true, platform: 'twitter', identity: 'jack' } })
+      expect(fetcher).not.toHaveBeenCalled()
+      expect(JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', s.pubkey))) as string).access_required).toBeUndefined()
+    })
+
+    it('shadow: refuses a listed non-holder with 403 confirmation_required and saves nothing', async () => {
+      const env = gateEnv('twitter', 'shadow')
+      const { s, body } = await ready('twitter', env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      vi.stubGlobal('fetch', accessService('no'))
+      expect(await confirm(env, body)).toEqual({ status: 403, json: GATE_REFUSAL })
+      expect(await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', s.pubkey))).toBeNull()
+    })
+
+    it('shadow: an unlisted non-holder still confirms and logs would_refuse while another account is listed', async () => {
+      const env = gateEnv('twitter', 'shadow', { CONFIRMATION_REQUIRED: SOMEONE_ELSE })
+      const { s, body } = await ready('twitter', env)
+      vi.stubGlobal('fetch', accessService('no'))
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      expect((await confirm(env, body)).status).toBe(200)
+      expect(JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', s.pubkey))) as string).access_required).toBeUndefined()
+      expect(info.mock.calls).toContainEqual(['twitter confirmation check (shadow): would_refuse'])
+    })
+
+    it('gate off: a listed account that is also a tester confirms with no access fetch', async () => {
+      const env = gateEnv('twitter', 'off')
+      const { s, body } = await ready('twitter', env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      env.CONFIRMATION_TESTERS = s.pubkey
+      const fetcher = noFetch()
+      vi.stubGlobal('fetch', fetcher)
+      const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+      expect(await confirm(env, body)).toEqual({ status: 200, json: { linked: true, platform: 'twitter', identity: 'jack' } })
+      expect(fetcher).not.toHaveBeenCalled()
+      expect(info.mock.calls).toContainEqual(['twitter confirmation check (on, listed): tester'])
+    })
+
+    it('gate off: refusals before the gate keep their answer and make no access fetch', async () => {
+      const env = gateEnv('twitter', 'off')
+      const { s, body } = await ready('twitter', env)
+      env.CONFIRMATION_REQUIRED = s.pubkey
+      const fetcher = noFetch()
+      vi.stubGlobal('fetch', fetcher)
+      expect(await confirm(env, { ...body, start_secret: 'T'.repeat(43) })).toMatchObject({ status: 401, json: { code: 'signin_not_yours' } })
+      env.SIGNIN_LINKS_OFF = 'twitter'
+      expect(await confirm(env, body)).toMatchObject({ status: 403, json: { code: 'signin_unavailable' } })
+      expect(fetcher).not.toHaveBeenCalled()
+    })
   })
 })

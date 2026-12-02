@@ -11,7 +11,7 @@ import {
 } from '../oauth/confirm'
 import { saveSignIn, savedIdentities } from '../oauth/signin-records'
 import { signInLinksAreOff } from '../oauth/signin-switch'
-import { confirmationGate, isConfirmationTester } from '../oauth/confirmation-gate'
+import { confirmationGateFor, isConfirmationRequiredFor, isConfirmationTester } from '../oauth/confirmation-gate'
 import { confirmationAccess } from '../oauth/confirmation-access'
 
 const confirm = new Hono<{ Bindings: Bindings }>()
@@ -86,9 +86,11 @@ confirm.post('/confirm', async (c) => {
 
   // After every other refusal, so they keep their precedence and no access fetch is made for them.
   // The repeat branch above never reaches here: a finished confirmation answers without a new check or save.
-  // Off makes no fetch at all. The line carries the platform, mode and outcome, never who it was about.
-  const mode = confirmationGate(c.env)
+  // The mode is on for an account listed in CONFIRMATION_REQUIRED, else the gate's. Off makes no fetch at all.
+  // The line carries the platform, mode, whether the account is listed, and outcome, never who it was about.
+  const mode = confirmationGateFor(c.env, pending.pubkey)
   if (mode !== 'off') {
+    const listed = isConfirmationRequiredFor(c.env, pending.pubkey)
     const tester = isConfirmationTester(c.env, pending.pubkey)
     const access = await confirmationAccess(c.env, pending.pubkey)
     if (mode === 'on') {
@@ -96,7 +98,7 @@ confirm.post('/confirm', async (c) => {
       if (access === 'unavailable') return refuse('confirmation_unavailable', pending.platform)
     }
     const outcome = tester ? 'tester' : access === 'yes' ? 'pass' : access === 'no' ? 'would_refuse' : 'unavailable'
-    console.info(`${pending.platform} confirmation check (${mode}): ${outcome}`)
+    console.info(`${pending.platform} confirmation check (${mode}${listed ? ', listed' : ''}): ${outcome}`)
   }
 
   const account = { platform: pending.platform, identity: pending.identity, account_id: pending.account_id, handle: pending.handle }

@@ -342,6 +342,20 @@ describe('marking sign-ins saved while the Confirmation gate is on', () => {
     await saveSignIn(env, PUBKEY, { platform: 'twitter', identity: 'jack' }, CONFIRMATION)
     expect(read(store, 'twitter', 'jack').access_required).toBeUndefined()
   })
+
+  it.each([undefined, 'off', 'shadow'])('marks both records of a listed account saved with the gate %j', async gate => {
+    const { env, store } = createEnv({ ...(gate ? { CONFIRMATION_GATE: gate } : {}), CONFIRMATION_REQUIRED: PUBKEY } as Partial<Bindings>)
+    await saveSignIn(env, PUBKEY, bluesky, CONFIRMATION)
+    expect(read(store, 'bluesky', HANDLE).access_required).toBe(true)
+    expect(read(store, 'bluesky', DID).access_required).toBe(true)
+  })
+
+  it('does not mark an unlisted account\'s record saved with the gate off while another account is listed', async () => {
+    const { env, store } = createEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'cd'.repeat(32) })
+    await saveSignIn(env, PUBKEY, bluesky, CONFIRMATION)
+    expect(read(store, 'bluesky', HANDLE).access_required).toBeUndefined()
+    expect(read(store, 'bluesky', DID).access_required).toBeUndefined()
+  })
 })
 
 describe('which marked records count', () => {
@@ -415,6 +429,27 @@ describe('which marked records count', () => {
 
   it.each(['off', 'shadow'])('gate %s: a marked record counts without an access fetch', async gate => {
     const { env } = seeded({ CONFIRMATION_GATE: gate } as Partial<Bindings>, marked)
+    expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).not.toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['off', 'shadow'])('gate %s, listed account: a marked record without access does not count, and says why', async gate => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    answer({ isActive: false })
+    const { env } = seeded({ CONFIRMATION_GATE: gate, CONFIRMATION_REQUIRED: PUBKEY } as Partial<Bindings>, marked)
+    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
+  })
+
+  it('gate off, listed account: a marked record counts when the owner has access', async () => {
+    answer({ isActive: true })
+    const { env } = seeded({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY }, marked)
+    expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).toMatchObject({ identity: 'jack' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('gate off: an unlisted account\'s marked record counts without an access fetch while another account is listed', async () => {
+    answer({ isActive: false })
+    const { env } = seeded({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'cd'.repeat(32) }, marked)
     expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).not.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })

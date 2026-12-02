@@ -1,5 +1,6 @@
-// ABOUTME: Tests /verify with the Confirmation gate on: a sign-in link saved while the gate is on, whose owner lacks Confirmation
-// ABOUTME: tries the free routes first, then reports signin_needs_confirmation instead of signin_expired.
+// ABOUTME: Tests /verify with the Confirmation gate on, or for an account listed in CONFIRMATION_REQUIRED: a sign-in link saved
+// ABOUTME: while Confirmation was required, whose owner lacks it, tries the free routes first, then reports
+// ABOUTME: signin_needs_confirmation instead of signin_expired.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import worker from '../index'
 import type { Bindings } from '../types'
@@ -325,6 +326,26 @@ describe('gate on, edge cases', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('gate off, listed account', () => {
+  it('holds back only the listed owner\'s marked sign-in link when one batch mixes a listed and an unlisted owner', async () => {
+    const OTHER = 'cd'.repeat(32)
+    const { env, store } = makeEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY })
+    markedRecord(store, 'twitter', 'jack', { pubkey: PUBKEY })
+    markedRecord(store, 'twitter', 'jack', { pubkey: OTHER })
+    // Neither owner has Confirmation, so only the per-account mode decides which link is held back.
+    access({ [PUBKEY]: 'no', [OTHER]: 'no' })
+
+    const results = await postClaims(env, [
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY },
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: OTHER },
+    ])
+
+    expect(results[0]).toMatchObject({ verified: false, code: 'signin_needs_confirmation', error: NEEDS })
+    expect(results[1]).toMatchObject({ verified: true, method: 'oauth' })
+    expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
   })
 })
 
