@@ -92,7 +92,7 @@ confirm.post('/confirm', async (c) => {
   if (mode !== 'off') {
     const listed = isConfirmationRequiredFor(c.env, pending.pubkey)
     const tester = isConfirmationTester(c.env, pending.pubkey)
-    const access = await confirmationAccess(c.env, pending.pubkey)
+    const access = await confirmationAccess(c.env, pending.pubkey, { trustCachedNo: false })
     if (mode === 'on') {
       if (access === 'no') return refuse('confirmation_required', pending.platform)
       if (access === 'unavailable') return refuse('confirmation_unavailable', pending.platform)

@@ -407,6 +407,14 @@ describe('which marked records count', () => {
     expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
   })
 
+  it('gate on: a remembered no is trusted when reading a saved link, with no new access fetch', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    const { env, store } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
+    store.set(confirmationAccessKey(PUBKEY), 'no')
+    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('gate on: a marked record counts when access is unavailable (fail open)', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     vi.spyOn(console, 'warn').mockImplementation(() => {})

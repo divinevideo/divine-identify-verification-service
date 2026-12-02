@@ -6,6 +6,7 @@ import type { Bindings } from '../types'
 import auth from './auth'
 import worker from '../index'
 import { oauthStateKey, oauthVerificationKey } from '../oauth/state'
+import { confirmationAccessKey } from '../oauth/confirmation-access'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { bytesToHex, hexToBytes } from '@noble/curves/utils.js'
 import { startCheckFor, confirmBindingFor } from '../oauth/confirm'
@@ -1093,6 +1094,17 @@ describe('POST /auth/confirm with the Confirmation gate', () => {
     vi.stubGlobal('fetch', accessService('yes'))
     expect((await confirm(env, body)).status).toBe(200)
     for (const key of recordKeysFor('bluesky', s.pubkey)) expect(JSON.parse((await env.CACHE_KV.get(key)) as string).access_required).toBe(true)
+  })
+
+  it('a listed account that just got Confirmation links even though a "no" was remembered', async () => {
+    const env = gateEnv('twitter', 'off')
+    const { s, body } = await ready('twitter', env)
+    env.CONFIRMATION_REQUIRED = s.pubkey
+    await env.CACHE_KV.put(confirmationAccessKey(s.pubkey), 'no', { expirationTtl: 60 })
+    vi.stubGlobal('fetch', accessService('yes'))
+    expect((await confirm(env, body)).status).toBe(200)
+    expect(JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', s.pubkey))) as string).access_required).toBe(true)
+    expect(await env.CACHE_KV.get(confirmationAccessKey(s.pubkey))).toBe('yes')
   })
 
   it.each([['a 500', 'error'], ['a network error', 'throw'], ['a malformed answer', 'malformed']] as const)(

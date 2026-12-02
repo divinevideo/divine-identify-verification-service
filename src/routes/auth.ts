@@ -308,7 +308,7 @@ auth.all('/confirmation-access', async (c) => {
     return refuse(verification.status, verification.error)
   }
 
-  const access = await confirmationAccess(c.env, verification.event.pubkey)
+  const access = await confirmationAccess(c.env, verification.event.pubkey, { trustCachedNo: false })
   console.info(`Confirmation access: ${access}`)
   return c.json({ access })
 })
