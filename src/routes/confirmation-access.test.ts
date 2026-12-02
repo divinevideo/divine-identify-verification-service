@@ -132,6 +132,16 @@ describe('GET /auth/confirmation-access', () => {
     expect(body).not.toHaveProperty('signin_requires')
   })
 
+  it('leaves signin_requires out for an unlisted signer in shadow mode, and reports it for a listed one', async () => {
+    const listed = schnorr.utils.randomSecretKey()
+    const unlisted = schnorr.utils.randomSecretKey()
+    const e = env({ CONFIRMATION_GATE: 'shadow', CONFIRMATION_REQUIRED: pubkeyOf(listed) })
+    const unlistedBody = await (await ask(e, nostrHeader(await signNip98(unlisted)))).json()
+    expect(unlistedBody).toEqual({ access: 'yes' })
+    expect(unlistedBody).not.toHaveProperty('signin_requires')
+    expect(await (await ask(e, nostrHeader(await signNip98(listed)))).json()).toEqual({ access: 'yes', signin_requires: 'confirmation' })
+  })
+
   it('reports signin_requires for any signer while the gate is on, whatever the access answer', async () => {
     fetchMock.mockImplementation(async () => json({ isActive: false }))
     const key = schnorr.utils.randomSecretKey()

@@ -116,9 +116,9 @@ export type SignInStanding = { counted: OAuthVerification } | { counted: null; r
  * lasts. A record also doesn't count while its platform's links are switched
  * off (signin-switch.ts). A record saved while the Confirmation gate was on
  * for its owner (access_required: the gate was on, or the owner was listed in
- * CONFIRMATION_REQUIRED) counts only if it was confirmed, and only while its
- * owner has Confirmation and the gate is still on for them; an unavailable
- * access check counts. Records are never deleted here, so a link counts again
+ * CONFIRMATION_REQUIRED) counts only if it was confirmed. It is checked only
+ * while the gate is on for its owner; then it counts only while they have
+ * Confirmation; an unavailable access check counts. Records are never deleted here, so a link counts again
  * once access returns, or once the gate is turned off and the owner is no
  * longer listed.
  */

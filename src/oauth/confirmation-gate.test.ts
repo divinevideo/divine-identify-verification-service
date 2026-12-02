@@ -118,9 +118,15 @@ describe('CONFIRMATION_REQUIRED', () => {
   })
 
   it('does not share a memo with CONFIRMATION_TESTERS', () => {
-    const e = env({ CONFIRMATION_TESTERS: A, CONFIRMATION_REQUIRED: B })
+    // The same raw value in both settings: a shared memo would warn for only one of them.
+    const raw = `not-a-pubkey ${A}`
+    const e = env({ CONFIRMATION_TESTERS: raw, CONFIRMATION_REQUIRED: raw })
     expect([...confirmationTesters(e)]).toEqual([A])
-    expect([...confirmationRequiredAccounts(e)]).toEqual([B])
+    expect([...confirmationRequiredAccounts(e)]).toEqual([A])
+    const warnings = vi.mocked(console.warn).mock.calls.map((call) => String(call[0]))
+    expect(warnings).toHaveLength(2)
+    expect(warnings.filter((w) => w.startsWith('CONFIRMATION_TESTERS '))).toHaveLength(1)
+    expect(warnings.filter((w) => w.startsWith('CONFIRMATION_REQUIRED '))).toHaveLength(1)
   })
 
   it('the CONFIRMATION_TESTERS warning is unchanged', () => {

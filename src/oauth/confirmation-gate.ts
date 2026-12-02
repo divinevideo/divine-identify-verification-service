@@ -1,7 +1,7 @@
 // ABOUTME: The operator settings for the Divine Confirmation access gate (CONFIRMATION_GATE, CONFIRMATION_TESTERS,
 // ABOUTME: CONFIRMATION_REQUIRED).
-// ABOUTME: Reads the Worker settings into the gate mode and the set of testers, who are treated as having
-// ABOUTME: Confirmation without asking the access service.
+// ABOUTME: Reads the Worker settings into the gate mode, the set of testers (treated as having Confirmation
+// ABOUTME: without asking the access service) and the accounts that need Confirmation whatever the mode.
 import type { Bindings } from '../types'
 
 export type ConfirmationGateMode = 'off' | 'shadow' | 'on'

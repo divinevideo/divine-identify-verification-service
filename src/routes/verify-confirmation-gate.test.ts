@@ -1,6 +1,6 @@
 // ABOUTME: Tests /verify with the Confirmation gate on, or for an account listed in CONFIRMATION_REQUIRED: a sign-in link saved
 // ABOUTME: while Confirmation was required, whose owner lacks it, tries the free routes first, then answers
-// ABOUTME: exactly as a lapsed link does, so /verify never reveals whether the owner has Confirmation.
+// ABOUTME: exactly as a lapsed link does, so /verify never says whether the owner has Confirmation.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import worker from '../index'
 import type { Bindings } from '../types'

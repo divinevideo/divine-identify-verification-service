@@ -43,7 +43,7 @@ export interface ContractConfig {
   CONFIRMATION_GATE?: string
   /** Comma-separated pubkeys that have Divine Confirmation without asking any outside service. */
   CONFIRMATION_TESTERS?: string
-  /** Comma-separated pubkeys that need Divine Confirmation whatever the gate mode; unset in this suite. */
+  /** Comma-separated pubkeys that need Divine Confirmation whatever the gate mode; unset by default, set per test through the adapter env. */
   CONFIRMATION_REQUIRED?: string
 }
 

@@ -141,9 +141,10 @@ describe('landing page after the move', () => {
     }
   })
 
-  it('documents the field, the three codes and the health mode while the gate is on', async () => {
+  it('documents the field, the two codes, the access route, the held-back link and the health mode while the gate is on', async () => {
     const html = await (await get('/docs', { CONFIRMATION_GATE: 'on' })).text()
     for (const term of CONFIRMATION_TERMS) expect(html).toContain(term)
+    expect(html).toContain('stops counting while its owner lacks Divine Confirmation, and counts again when they get it')
     expect(html).not.toContain('\u2014')
   })
 })
