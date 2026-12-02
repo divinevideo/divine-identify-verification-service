@@ -37,6 +37,10 @@ export type Bindings = {
   // spaces) that are treated as having Confirmation, in every gate mode,
   // without asking the access service.
   CONFIRMATION_TESTERS?: string
+  // A Worker secret listing lowercase hex pubkeys (separated by commas or
+  // spaces) that need Confirmation whatever the gate mode. A tester on this
+  // list is still a tester.
+  CONFIRMATION_REQUIRED?: string
   // Base URL of the access service the gate asks whether a pubkey has Confirmation.
   CONFIRMATION_ACCESS_URL?: string
   // A Worker secret: the bearer token the access service requires.
