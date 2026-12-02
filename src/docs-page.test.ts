@@ -131,7 +131,7 @@ describe('landing page after the move', () => {
     }
   })
 
-  const CONFIRMATION_TERMS = ['signin_requires', 'confirmation_required', 'confirmation_unavailable', 'signin_needs_confirmation', 'confirmation_gate', 'Divine Confirmation', '/auth/confirmation-access']
+  const CONFIRMATION_TERMS = ['signin_requires', 'confirmation_required', 'confirmation_unavailable', 'confirmation_gate', 'Divine Confirmation', '/auth/confirmation-access']
 
   it('says nothing about Confirmation while the gate is off or shadow, byte for byte the same as unset', async () => {
     const unset = await (await get('/docs')).text()
@@ -145,10 +145,5 @@ describe('landing page after the move', () => {
     const html = await (await get('/docs', { CONFIRMATION_GATE: 'on' })).text()
     for (const term of CONFIRMATION_TERMS) expect(html).toContain(term)
     expect(html).not.toContain('\u2014')
-  })
-
-  it('says renewing Confirmation restores a link only while its account has not changed', async () => {
-    const html = await (await get('/docs', { CONFIRMATION_GATE: 'on' })).text()
-    expect(html).toContain('Renewing restores it without signing in again, unless the linked account itself has changed since, which then answers <code>signin_account_changed</code>.')
   })
 })

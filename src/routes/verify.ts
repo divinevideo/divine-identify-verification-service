@@ -23,12 +23,13 @@ export const MAX_BATCH_SIZE = 10
 export const SIGNIN_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(['twitter', 'bluesky', 'youtube', 'tiktok'])
 const SIGNIN_PROOF = 'oauth'
 
-// A record that exists but is held back by the Confirmation gate says so with its own code.
-type LapseCode = 'signin_expired' | 'signin_needs_confirmation'
+// A record held back by the Confirmation gate is answered exactly like a lapsed one. Anyone can call
+// /verify about any account, so saying "needs Confirmation" would tell them whether someone has a paid
+// status. The owner learns the reason from their own signed access answer instead.
+type LapseCode = 'signin_expired'
 
 const LAPSE_MESSAGES: Record<LapseCode, string> = {
   signin_expired: 'No current sign-in verifies this account.',
-  signin_needs_confirmation: 'This sign-in link needs Divine Confirmation to count.',
 }
 
 // A sign-in link with no counting record (it lapsed, was unlinked, was never
@@ -268,15 +269,14 @@ async function lookFirst(
       answer: (async () => {
         const standing = await signInStanding(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
         if (standing.counted) return signInAnswer(env, standing.counted, normalizedClaim, tidy, tidied, now)
-        const lapse: LapseCode = standing.reason === 'needs_confirmation' ? 'signin_needs_confirmation' : 'signin_expired'
-        return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false, lapse)
+        return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false, 'signin_expired')
       })(),
     }
   }
 
   // A sign-in record answers first, so a result cached before a fresh sign-in
   // (a failed check, or one made right after an unlink) can't hide it.
-  let lapse: LapseCode = 'signin_expired'
+  const lapse: LapseCode = 'signin_expired'
   if (SIGNIN_PLATFORMS.has(normalizedClaim.platform)) {
     const standing = await signInStanding(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
     if (standing.counted) {
@@ -285,8 +285,8 @@ async function lookFirst(
       }
       return { answer: signInAnswer(env, standing.counted, normalizedClaim, tidy, tidied, now) }
     }
-    // The free routes (proof posts, Bluesky identity-link records) still get their turn below.
-    if (standing.reason === 'needs_confirmation') lapse = 'signin_needs_confirmation'
+    // The free routes (proof posts, Bluesky identity-link records) still get their turn below. A record held
+    // back by Confirmation (standing.reason 'needs_confirmation') stays 'signin_expired', as above.
   }
 
   // Then the result cache
