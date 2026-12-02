@@ -5,7 +5,7 @@ import { getOAuthVerification, storeOAuthVerification, oauthVerificationKey } fr
 import { forgetHandleLookup } from './signin-account'
 import { forgetBlueskyAccountStatus } from './bluesky-account-status'
 import { signInConfirmationMode, newConfirmCode, storePendingSignIn, type SignedInAccount } from './confirm'
-import { confirmationGateFor } from './confirmation-gate'
+import { confirmationGate, confirmationGateFor, isConfirmationRequiredFor } from './confirmation-gate'
 import { confirmationAccess, type ConfirmationAccess } from './confirmation-access'
 import { signInIsCurrent } from './signin-lifetime'
 import { signInLinksAreOff } from './signin-switch'
@@ -137,7 +137,8 @@ export async function signInStanding(
   if (record.access_required === true && confirmationGateFor(env, pubkey) === 'on') {
     const access = await accessFor(pubkey)
     if (access !== 'yes') {
-      console.info(`${platform} confirmation check for a saved link (on): ${access}`)
+      const listed = isConfirmationRequiredFor(env, pubkey)
+      console.info(`${platform} confirmation check for a saved link (on${listed ? ', listed' : ''}): ${access}`)
       if (access === 'no') return { counted: null, reason: 'needs_confirmation' }
     }
   }
@@ -162,13 +163,15 @@ export async function holdSignIn(env: Bindings, state: OAuthState, account: Sign
     // leave nothing behind, neither a record nor a held sign-in with a code:
     // the return reports it as not completed, and a code that revives if the
     // switch is cleared would contradict that.
-    if (signInLinksAreOff(env, state.platform)) return { success: true, returnUrl: state.returnUrl, identity: account.identity, pubkey: state.pubkey }
-    // While the gate is shadow or on, and for an account listed in
-    // CONFIRMATION_REQUIRED whatever the gate, /auth/confirm is the only route
-    // that saves a record: it checks Confirmation only after the owner has
-    // proved their key. state.pubkey is unproven here, so checking it would
-    // reveal whether any pubkey has Confirmation.
-    if (confirmationGateFor(env, state.pubkey) === 'off') await saveSignIn(env, state.pubkey, account, null)
+    if (signInLinksAreOff(env, state.platform)) return { success: true, returnUrl: state.returnUrl, identity: account.identity }
+    // While the gate is shadow or on, /auth/confirm is the only route that
+    // saves a record: it checks Confirmation only after the owner has proved
+    // their key. state.pubkey is unproven here, so checking it would reveal
+    // whether any pubkey has Confirmation. The global gate only, never the
+    // CONFIRMATION_REQUIRED list: what this answers must not reveal whether
+    // the pubkey is listed. saveSignIn marks a listed account's record instead,
+    // so it is held back when read until its owner has Confirmation.
+    if (confirmationGate(env) === 'off') await saveSignIn(env, state.pubkey, account, null)
   }
   let confirmCode: string | undefined
   if (state.startCheck) {
@@ -180,5 +183,5 @@ export async function holdSignIn(env: Bindings, state: OAuthState, account: Sign
       finishedAt: Date.now(),
     })
   }
-  return { success: true, returnUrl: state.returnUrl, identity: account.identity, pubkey: state.pubkey, ...(confirmCode ? { confirmCode } : {}) }
+  return { success: true, returnUrl: state.returnUrl, identity: account.identity, ...(confirmCode ? { confirmCode } : {}) }
 }

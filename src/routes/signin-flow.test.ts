@@ -4,6 +4,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { Hono } from 'hono'
 import type { Bindings } from '../types'
 import auth from './auth'
+import worker from '../index'
 import { oauthStateKey, oauthVerificationKey } from '../oauth/state'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { bytesToHex, hexToBytes } from '@noble/curves/utils.js'
@@ -333,31 +334,64 @@ describe('a finished sign-in started with a start check', () => {
     expect(await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))).not.toBeNull()
   })
 
-  it('optional mode, gate off, listed account: holds the sign-in under a code, saves no record, makes no access fetch, and does not say oauth_verified', async () => {
-    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
-    const stub = callbackFetchFor('twitter')
-    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN, startCheck: START_CHECK }, stub)
-    expect(new URLSearchParams(location.hash.slice(1)).get('oauth_confirm')).toMatch(CODE)
-    expect(location.searchParams.get('oauth_verified')).toBeNull()
-    for (const key of recordKeysFor('twitter', PUBKEY)) expect(await env.CACHE_KV.get(key)).toBeNull()
-    expect(accessCalls(stub)).toEqual([])
-  })
+  // The pubkey a sign-in names is unproven until /auth/confirm, so nothing the callback answers may depend on
+  // whether it is listed in CONFIRMATION_REQUIRED. The saved record is marked instead, and held back when read.
+  describe('optional mode, gate off, listed account', () => {
+    const listedEnv = () => baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
+    // Another account is listed, so the only difference from listedEnv is whether this sign-in's pubkey is.
+    const unlistedEnv = () => baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'b'.repeat(64), ...GATE_ENV })
+    const withoutFragment = (url: URL) => { const copy = new URL(url.href); copy.hash = ''; return copy.href }
 
-  it('optional mode, gate off, listed account: an installed-app sign-in (no start check) saves nothing and is not reported as linked', async () => {
-    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY, ...GATE_ENV })
-    const stub = callbackFetchFor('twitter')
-    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN }, stub)
-    expect(location.searchParams.get('oauth_verified')).toBeNull()
-    expect(location.hash).not.toContain('oauth_confirm')
-    for (const key of recordKeysFor('twitter', PUBKEY)) expect(await env.CACHE_KV.get(key)).toBeNull()
-    expect(accessCalls(stub)).toEqual([])
-  })
+    it('an installed-app sign-in gets the same answer and log line as an unlisted account, with no access fetch', async () => {
+      const listedStub = callbackFetchFor('twitter')
+      const listed = await finishWithState('twitter', listedEnv(), { returnUrl: PAGE_RETURN }, listedStub)
+      const listedLog = listed.info.mock.calls.map((call) => [...call])
+      listed.info.mockClear()
+      const unlisted = await finishWithState('twitter', unlistedEnv(), { returnUrl: PAGE_RETURN })
+      expect(listed.location.searchParams.get('oauth_verified')).toBe('true')
+      expect(listed.location.href).toBe(unlisted.location.href)
+      expect(listedLog).toEqual(unlisted.info.mock.calls)
+      expect(accessCalls(listedStub)).toEqual([])
+    })
 
-  it('optional mode, gate off: an unlisted account still saves the unconfirmed record and says oauth_verified while another account is listed', async () => {
-    const env = baseEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'b'.repeat(64), ...GATE_ENV })
-    const { location } = await finishWithState('twitter', env, { returnUrl: PAGE_RETURN })
-    expect(location.searchParams.get('oauth_verified')).toBe('true')
-    expect(await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))).not.toBeNull()
+    it('a sign-in with a start check gets the same answer as an unlisted account, apart from its one-time code', async () => {
+      const listedStub = callbackFetchFor('twitter')
+      const listed = await finishWithState('twitter', listedEnv(), { returnUrl: PAGE_RETURN, startCheck: START_CHECK }, listedStub)
+      const unlisted = await finishWithState('twitter', unlistedEnv(), { returnUrl: PAGE_RETURN, startCheck: START_CHECK })
+      expect(listed.location.searchParams.get('oauth_verified')).toBe('true')
+      expect(withoutFragment(listed.location)).toBe(withoutFragment(unlisted.location))
+      for (const { location } of [listed, unlisted]) expect(location.hash).toMatch(/^#oauth_confirm=[A-Za-z0-9_-]{43}$/)
+      expect(accessCalls(listedStub)).toEqual([])
+    })
+
+    it('saves the unconfirmed record marked access_required, where an unlisted account\'s is unmarked', async () => {
+      const listed = listedEnv()
+      await finishWithState('twitter', listed, { returnUrl: PAGE_RETURN })
+      const unlisted = unlistedEnv()
+      await finishWithState('twitter', unlisted, { returnUrl: PAGE_RETURN })
+      const saved = async (env: Bindings) => JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', PUBKEY))) as string)
+      expect(await saved(listed)).toMatchObject({ access_required: true })
+      expect((await saved(listed)).confirmed).toBeUndefined()
+      expect((await saved(unlisted)).access_required).toBeUndefined()
+    })
+
+    it.each([
+      ['no', { verified: false, code: 'signin_needs_confirmation' }],
+      ['yes', { verified: true, method: 'oauth' }],
+    ] as const)('a /verify check of the saved link, with access %s, answers %j', async (answer, expected) => {
+      const env = listedEnv()
+      await finishWithState('twitter', env, { returnUrl: PAGE_RETURN })
+      const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input) === `${GATE_ENV.CONFIRMATION_ACCESS_URL}/${PUBKEY}`
+        ? jsonResponse({ isActive: answer === 'yes' })
+        : new Response('', { status: 404 }))
+      vi.stubGlobal('fetch', fetcher)
+      const res = await worker.fetch(new Request(`${BASE}/verify/single`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY }),
+      }), env)
+      expect(await res.json()).toMatchObject(expected)
+      expect(accessCalls(fetcher)).toHaveLength(1)
+    })
   })
 
   // A sign-in started before the switch was set can come back after it.

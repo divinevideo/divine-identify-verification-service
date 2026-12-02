@@ -433,11 +433,12 @@ describe('which marked records count', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it.each(['off', 'shadow'])('gate %s, listed account: a marked record without access does not count, and says why', async gate => {
-    vi.spyOn(console, 'info').mockImplementation(() => {})
+  it.each(['off', 'shadow'])('gate %s, listed account: a marked record without access does not count, says why, and is logged as listed', async gate => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
     answer({ isActive: false })
     const { env } = seeded({ CONFIRMATION_GATE: gate, CONFIRMATION_REQUIRED: PUBKEY } as Partial<Bindings>, marked)
     expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
+    expect(info.mock.calls.map(c => c.join(' '))).toEqual(['twitter confirmation check for a saved link (on, listed): no'])
   })
 
   it('gate off, listed account: a marked record counts when the owner has access', async () => {

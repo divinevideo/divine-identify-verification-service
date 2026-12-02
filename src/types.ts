@@ -194,7 +194,4 @@ export interface SignInCallbackResult {
   identity?: string
   // The one-time code the owner confirms with, for a sign-in started with a start check.
   confirmCode?: string
-  // The Divine account the sign-in was started for (unproven until confirmed). Set on success, so the callback
-  // makes the same per-account Confirmation check holdSignIn made before reporting it linked. Never logged.
-  pubkey?: string
 }
