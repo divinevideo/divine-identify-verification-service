@@ -116,6 +116,29 @@ describe('GET /auth/confirmation-access', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
+  it('reports signin_requires for a listed signer while the gate is off', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ access: 'yes', signin_requires: 'confirmation' })
+  })
+
+  it('leaves signin_requires out entirely for an unlisted signer while the gate is off', async () => {
+    const listed = pubkeyOf(schnorr.utils.randomSecretKey())
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: listed }), nostrHeader(await signNip98(key)))
+    const body = await res.json()
+    expect(body).toEqual({ access: 'yes' })
+    expect(body).not.toHaveProperty('signin_requires')
+  })
+
+  it('reports signin_requires for any signer while the gate is on, whatever the access answer', async () => {
+    fetchMock.mockImplementation(async () => json({ isActive: false }))
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'on' }), nostrHeader(await signNip98(key)))
+    expect(await res.json()).toEqual({ access: 'no', signin_requires: 'confirmation' })
+  })
+
   it('answers about the signer only, whatever the query names', async () => {
     const tester = pubkeyOf(schnorr.utils.randomSecretKey())
     const key = schnorr.utils.randomSecretKey()
