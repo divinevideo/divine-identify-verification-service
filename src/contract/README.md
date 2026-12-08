@@ -63,7 +63,7 @@ The client IP arrives in the `cf-connecting-ip` header. One 1.0.24 test sends
 - `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `YOUTUBE_API_KEY`
 - `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_OAUTH_ENABLED`
 - `DISCORD_BOT_TOKEN`
-- `CONFIRMATION_TESTERS`
+- `CONFIRMATION_TESTERS`, `CONFIRMATION_REQUIRED`
 
 `SIGNIN_SETUPS` in `signin-driver.ts` lists the configurations that turn each sign-in on and off.
 
