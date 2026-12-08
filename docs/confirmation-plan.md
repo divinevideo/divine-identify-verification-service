@@ -10,7 +10,7 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 - Linking an outside account to a Divine profile by **signing in** (Bluesky, X, YouTube, TikTok) becomes part of **Divine Confirmation**.
 - Linking by **proof post** stays free for everyone.
-- How Confirmation is offered (its own product, or part of the Supporter membership) is open: see question 1.
+- Confirmation will be **sold on its own** and **included with the Supporter membership** (question 1).
 - Nobody already using sign-in links is cut off without a free way back. Bluesky links made before the 2026-11-23 deploy keep their 30-day expiry; signing in once more before the gate is on (while it is off or in shadow) gives a link that lasts until it is unlinked, at no cost.
 
 ## Done
@@ -39,10 +39,10 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off or in shadow gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
 
-**5. How Confirmation is offered, and the access answer** (rabble, in divine-supporters). How it's offered is question 1. The rest:
+**5. Selling Confirmation, and the access answer** (rabble, in divine-supporters). It will be sold on its own and included with Supporter (question 1). What's left:
 - **Connect the verifier to divine-supporters** (Daniel). The route is live; what's left is question 2.
 - **Tell a Confirmation purchase from a Supporter one** (divine-supporters #37, approved, not merged). It lists no product, so nothing new goes on sale.
-- **The purchase screen** (divine-mobile #11884, draft).
+- **The purchase screen** (divine-mobile #11884, draft). It sells Confirmation on its own, and tells Supporters they already have it.
 - **Let the app read the per-account answer** (mobile, not started). The app shows the offer to an account whose own access answer says it needs Confirmation, and uses that answer for "Needs Confirmation". It has to be in the step 7 release, because that's the build the stores review.
 - **Before either store sells Confirmation on its own:** divine-supporters has to recognize the product, and its answer to the verifier has to count people who bought it. Proposed: sell Confirmation and Supporter as separate subscriptions, so someone who switches keeps their Supporter history.
 
@@ -163,8 +163,8 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 
 ## Questions
 
-1. **How is Confirmation offered: its own product, or part of the Supporter membership?** (rabble) Earlier planning treated it as its own product, while the supporters page presents it as something Supporters get. The answer decides what divine-supporters counts as having Confirmation, and what the app sells.
-2. **Mostly answered: which divine-supporters answer should the verifier read?** The yes-or-no route from divine-supporters #36, with a token of the verifier's own. Being a Supporter counts as yes for now; what counts later depends on question 1 (rabble). Left to do (Daniel): set the same new token on both services, and the route's address on the verifier.
+1. **Decided 2026-12-02: how is Confirmation offered?** Both ways: people can buy it on its own, and it's included with the Supporter membership. Either one counts as having Confirmation. The remaining details are being settled in divine-supporters #22.
+2. **Mostly answered: which divine-supporters answer should the verifier read?** The yes-or-no route from divine-supporters #36, with a token of the verifier's own. Being a Supporter counts as yes today, and buying Confirmation on its own will too (step 5). Left to do (Daniel): set the same new token on both services, and the route's address on the verifier.
 3. **Who approves the privacy policy?** (rabble) Account linking and purchases are both drafted in divine-web #813, and platform reviews need it.
 4. **Can the platform steps you own start now?** Meta Business Verification and the X developer account. Instagram's App Review has to wait for Instagram Login, which isn't built yet, because Meta's reviewer must be able to use it; and the stores review the purchase with the app release in steps 7 and 8. (rabble)
 5. **How do we handle Apple 5.1.1(v)** if crossposting is part of Confirmation? (rabble)
@@ -175,6 +175,6 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 
 ## What would change this plan
 
-- **Confirmation as part of Supporter, or sold on its own:** nothing changes in the verifier. divine-supporters decides who counts as having it. The app's purchase screen may change.
+- **A different way of offering Confirmation:** nothing changes in the verifier. divine-supporters decides who counts as having it. The app's purchase screen may change.
 - **Proof posts gated too:** more than a switch. The access check runs only for sign-in links, when one is confirmed and when a saved one is read. Proof posts, Bluesky identity-link records and remembered results (kept up to 24 hours) are verified without it, so each would need a check of its own.
 - **Different lapse or grandfathering rules:** a shorter lifetime is a single rule in the verifier. A longer one, or keeping links already stored, also means saving those records again: each record's expiry is set when it is saved, which is why Bluesky links from before the 2026-11-23 deploy still expire after 30 days.
