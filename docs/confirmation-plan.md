@@ -2,7 +2,7 @@
 
 Status as of 2026-12-08. This is a checkpoint, not a spec: several pieces are still moving (open pull requests, the product questions below, and the platform reviews), so expect parts of it to change. Where something is undecided, it says so. Code references are to main at `1dba559`.
 
-**Responses welcome.** Comment on #159, or reply in our internal channels. rabble (product and the questions below) and Daniel (infrastructure: the Google Cloud project, how the verifier talks to divine-supporters, automatic deploys in #153) are asked to review.
+**Responses welcome.** Comment on #159, or reply in our internal channels.
 
 This work has run on a series of plans and designs: the gate, keeping Bluesky links, the web unlink and the app screens. Much of it has landed, and the rest is in open pull requests. This lines up the finish: what's done, what's left and in what order, and the questions we need answered to close it out. Merged code ships switched off, so changing course is cheap.
 
@@ -35,12 +35,12 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **2. Done: the verifier was deployed with #194 (2026-12-02)**, by hand. The automatic deploy workflow (#165) is merged but not switched on (#153), so deploys stay manual until it is. Until the verifier is connected to divine-supporters (question 2), the access answer is "unavailable" for everyone but testers. The app shows no offer either way while the gate is off.
 
-**3. Check by hand** (Matt): divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app" (all but the three states listed there that need a verifier with the gate on), with the screenshots posted on divine-mobile #11123.
+**3. Check by hand:** divine-web's unlink live, with a test account; and each app state on the 1.0.38 build, using the developer settings described under "The app" (all but the three states listed there that need a verifier with the gate on), with the screenshots posted on divine-mobile #11123.
 
-**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy (Matt). Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off or in shadow gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
+**4. Keep the gate off until at least 2026-12-23**, 30 days after the 2026-11-23 deploy. Bluesky links made before that deploy keep their 30-day expiry. Signing in again while the gate is off or in shadow gives a link that lasts until it is unlinked. Once every old link has had its chance, the gate can move on.
 
-**5. Selling Confirmation, and the access answer** (rabble, in divine-supporters). It will be sold on its own and included with Supporter (question 1). What's left:
-- **Connect the verifier to divine-supporters** (Daniel). The route is live; what's left is question 2.
+**5. Selling Confirmation, and the access answer** (in divine-supporters). It will be sold on its own and included with Supporter (question 1). What's left:
+- **Connect the verifier to divine-supporters.** The route is live; what's left is question 2.
 - **Tell a Confirmation purchase from a Supporter one** (divine-supporters #37, approved, not merged). It lists no product, so nothing new goes on sale.
 - **The purchase screen** (divine-mobile #11884, draft). It sells Confirmation on its own, and tells Supporters they already have it.
 - **Let the app read the per-account answer** (mobile, not started). The app shows the offer to an account whose own access answer says it needs Confirmation, and uses that answer for "Needs Confirmation". It has to be in the step 7 release, because that's the build the stores review.
@@ -48,9 +48,9 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 **6. Privacy policy:** account linking and purchases. Start this early: Google, TikTok, Meta and both app stores read the privacy policy during review, and divine.video/privacy names no linked platforms today. It's drafted in divine-web #813, which is on hold until we first submit to a platform or app store. Who approves it is question 3.
 
-**7. App release, with the gate still off** (mobile team). The release that carries the purchase ships with the `confirmationSignIn` flag on (`FF_CONFIRMATION_SIGN_IN`) while the production gate stays off. That is safe for everyone on every build: today the app shows the offer only when the verifier's `/platforms` reports `signin_requires: "confirmation"` (`confirmationSignInRequired` in divine-mobile's `confirmation_requirement.dart`), and the verifier reports it only while the gate is on (`src/routes/platforms.ts:29`). Until then people on the new build see plain sign-in, as today, and `/auth/confirm` refuses nobody for Confirmation (`src/routes/signin-confirm.ts:90-96` refuses only in `on`). The same holds throughout the App Store's phased release and Play's staged rollout, because the gate stays off until step 10. The app's Confirmation text also needs translating.
+**7. App release, with the gate still off.** The release that carries the purchase ships with the `confirmationSignIn` flag on (`FF_CONFIRMATION_SIGN_IN`) while the production gate stays off. That is safe for everyone on every build: today the app shows the offer only when the verifier's `/platforms` reports `signin_requires: "confirmation"` (`confirmationSignInRequired` in divine-mobile's `confirmation_requirement.dart`), and the verifier reports it only while the gate is on (`src/routes/platforms.ts:29`). Until then people on the new build see plain sign-in, as today, and `/auth/confirm` refuses nobody for Confirmation (`src/routes/signin-confirm.ts:90-96` refuses only in `on`). The same holds throughout the App Store's phased release and Play's staged rollout, because the gate stays off until step 10. The app's Confirmation text also needs translating.
 
-**8. Store review of that release** (rabble, mobile team). Both app stores need a reviewer to reach and use what they review, so the review notes say how. What exists today, and where each falls short:
+**8. Store review of that release.** Both app stores need a reviewer to reach and use what they review, so the review notes say how. What exists today, and where each falls short:
 - **The release on its own:** with the gate off, a reviewer sees plain sign-in like everyone else, so the offer and the purchase screen don't appear.
 - **The developer setting** "Act as if Confirmation is required" (divine-mobile #11414) works on a store build in developer mode. With the access check answering "no" (or the developer access setting forcing "no"), it reaches the card and the purchase screen. The verifier still approves every sign-in, so the refusal sheet and "Needs Confirmation" stay out of reach.
 - **The tester list** (`CONFIRMATION_TESTERS`) works the wrong way round for a store reviewer: a tester gets "yes" (`src/oauth/confirmation-access.ts:61`), so the app shows them plain sign-in and never the offer.
@@ -59,9 +59,9 @@ This work has run on a series of plans and designs: the gate, keeping Bluesky li
 
 So the complete flow can't be shown to a store reviewer yet. **Decided 2026-12-02 (Matt, on #196):** the production verifier will require Confirmation for named reviewer accounts only, while the gate stays off for everyone else. #197 is the verifier's half: it checks those accounts when they confirm a sign-in and when their saved links are read, and it tells the app through the account's own access answer, since `/platforms` is the same for everyone. Before any account goes on that list, the verifier has to be connected to divine-supporters (question 2), and the app has to read that answer (step 5). Reviewer accounts should start with no sign-in links, because links saved before an account is listed keep counting. A reviewer's test purchase also has to count in divine-supporters, which hasn't been tried from start to finish.
 
-**9. Shadow** (Matt). Run the gate in shadow mode for a while and read the logs. Shadow refuses nobody: `/auth/confirm` only logs `pass`, `would_refuse`, `tester` or `unavailable` (`src/routes/signin-confirm.ts:91-99`). It can run alongside steps 7 and 8. Bluesky links confirmed in shadow are never checked for Confirmation later (`access_required` is saved only while the gate is on, `src/oauth/signin-records.ts:85`), so they stay free until unlinked, like links made while the gate is off.
+**9. Shadow.** Run the gate in shadow mode for a while and read the logs. Shadow refuses nobody: `/auth/confirm` only logs `pass`, `would_refuse`, `tester` or `unavailable` (`src/routes/signin-confirm.ts:91-99`). It can run alongside steps 7 and 8. Bluesky links confirmed in shadow are never checked for Confirmation later (`access_required` is saved only while the gate is on, `src/oauth/signin-records.ts:85`), so they stay free until unlinked, like links made while the gate is off.
 
-**10. On** (Matt), only when all of these hold:
+**10. On,** only when all of these hold:
 - it is 2026-12-23 or later (step 4);
 - the step 7 release is approved by both stores and fully rolled out;
 - enough people are on a build with the flag on: the threshold, and where it's read, are question 8. The verifier can't tell, because it doesn't see app versions;
@@ -115,14 +115,14 @@ How review goes for each platform, from each platform's own documentation (read 
 - **The verifier's web page is the surface to show** for TikTok and Instagram. Instagram Login supports only web and mobile web, and TikTok's submission already uses the verifier page.
 - **The privacy policy comes first.** Google, TikTok and Meta all need a privacy policy URL that covers what we read; see step 6.
 
-| Platform | Review | Owner | Lead time |
-|---|---|---|---|
-| Bluesky | None. Its sign-in has no app approval step. | n/a | none |
-| X | No app review documented; a developer account and an app in X's console. | rabble (account); Matt decides turning it on (#78) | days |
-| YouTube | Google's sensitive-scope verification. | Daniel (Google Cloud project), plus whoever runs divine.video's DNS and privacy page | Google says up to 10 days, after setup |
-| TikTok | Login Kit production review. | Matt | not stated by TikTok |
-| Instagram | Meta App Review plus Business Verification. | rabble, and an Admin of the Meta Business | not stated by Meta; likely the longest |
-| App Store and Google Play | Review of the purchase, with the app release. | rabble, mobile team | ships with an app version |
+| Platform | Review | Lead time |
+|---|---|---|
+| Bluesky | None. Its sign-in has no app approval step. | none |
+| X | No app review documented; a developer account and an app in X's console. Turning it on is still to be decided (#78). | days |
+| YouTube | Google's sensitive-scope verification. Needs the Google Cloud project, and divine.video's DNS and privacy page. | Google says up to 10 days, after setup |
+| TikTok | Login Kit production review. | not stated by TikTok |
+| Instagram | Meta App Review plus Business Verification. | not stated by Meta; likely the longest |
+| App Store and Google Play | Review of the purchase, with the app release. | ships with an app version |
 
 **X.** Set up an app in X's developer console with OAuth 2.0 and our callback; no review step is documented. X charges per request from prepaid credits, so the practical risk is credits running out, and sign-in needs a clear "X sign-in unavailable right now" (already in the X decision). Not confirmed: whether X's per-plan limits apply to `/2/users/me`. [X pricing](https://docs.x.com/x-api/getting-started/pricing), [OAuth 2.0](https://docs.x.com/resources/fundamentals/authentication/oauth-2-0/authorization-code)
 
@@ -164,14 +164,14 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 ## Questions
 
 1. **Decided 2026-12-02: how is Confirmation offered?** Both ways: people can buy it on its own, and it's included with the Supporter membership. Either one counts as having Confirmation. The remaining details are being settled in divine-supporters #22.
-2. **Mostly answered: which divine-supporters answer should the verifier read?** The yes-or-no route from divine-supporters #36, with a token of the verifier's own. Being a Supporter counts as yes today, and buying Confirmation on its own will too (step 5). Left to do (Daniel): set the same new token on both services, and the route's address on the verifier.
-3. **Who approves the privacy policy?** (rabble) Account linking and purchases are both drafted in divine-web #813, and platform reviews need it.
-4. **Can the platform steps you own start now?** Meta Business Verification and the X developer account. Instagram's App Review has to wait for Instagram Login, which isn't built yet, because Meta's reviewer must be able to use it; and the stores review the purchase with the app release in steps 7 and 8. (rabble)
-5. **How do we handle Apple 5.1.1(v)** if crossposting is part of Confirmation? (rabble)
-6. **Does YouTube sign-in (#87) use the Google Cloud project Sign in with Google already uses (divine-mobile #11396), or its own?** One project means people see one Divine app on Google's consent screen, but YouTube's scope would put that project through Google's sensitive-scope verification (branding, domains, demo video), which plain sign-in doesn't need. (Daniel)
+2. **Mostly answered: which divine-supporters answer should the verifier read?** The yes-or-no route from divine-supporters #36, with a token of the verifier's own. Being a Supporter counts as yes today, and buying Confirmation on its own will too (step 5). Left to do: set the same new token on both services, and the route's address on the verifier.
+3. **Who approves the privacy policy?** Account linking and purchases are both drafted in divine-web #813, and platform reviews need it.
+4. **Can these platform steps start now?** Meta Business Verification and the X developer account. Instagram's App Review has to wait for Instagram Login, which isn't built yet, because Meta's reviewer must be able to use it; and the stores review the purchase with the app release in steps 7 and 8.
+5. **How do we handle Apple 5.1.1(v)** if crossposting is part of Confirmation?
+6. **Does YouTube sign-in (#87) use the Google Cloud project Sign in with Google already uses (divine-mobile #11396), or its own?** One project means people see one Divine app on Google's consent screen, but YouTube's scope would put that project through Google's sensitive-scope verification (branding, domains, demo video), which plain sign-in doesn't need.
 7. **Decided 2026-12-02: how does a store reviewer reach the whole flow while the gate is off?** The verifier will require Confirmation for named reviewer accounts only (step 8, #197).
-8. **How many people need a build with the flag on before the gate goes on, and where is that read?** (rabble) The verifier can't see app versions, so it would come from the stores' own figures or the app's analytics. Whatever the threshold, anyone still on an older build then gets a refusal with no way to buy, though proof posts still work.
-9. **Should the verifier's web page offer Confirmation when it refuses a sign-in?** (rabble, Matt) Today it shows the refusal and points to proof posts, with no way to buy.
+8. **How many people need a build with the flag on before the gate goes on, and where is that read?** The verifier can't see app versions, so it would come from the stores' own figures or the app's analytics. Whatever the threshold, anyone still on an older build then gets a refusal with no way to buy, though proof posts still work.
+9. **Should the verifier's web page offer Confirmation when it refuses a sign-in?** Today it shows the refusal and points to proof posts, with no way to buy.
 
 ## What would change this plan
 
