@@ -59,7 +59,7 @@ Authorization: Nostr &lt;base64 NIP-98 event&gt;</pre>
       <p>Answers whether the account that signed the request has Divine Confirmation: <code>{"access":"yes"}</code>, <code>{"access":"no"}</code>, or <code>{"access":"unavailable"}</code> when it could not be checked. When linking by signing in needs Confirmation for this account, the answer also carries <code>"signin_requires":"confirmation"</code>; otherwise that field is absent. The NIP-98 event (kind 27235) must carry this exact URL in its <code>u</code> tag and <code>GET</code> in its <code>method</code> tag. The verifier's clock must be within 60 seconds of the event's <code>created_at</code>. Keep the signed header private: it can be reused within that window to read the signer's status. It allows 60 requests a minute per IP, counted apart from the other endpoints. Treat any response other than a 200 with one of the listed values as unknown.</p>`
     : ''
   const confirmationExpiredNote = confirmationGateOn
-    ? ' A link made while Confirmation was required also stops counting while its owner lacks Divine Confirmation, and counts again when they get it, without signing in again.'
+    ? ' An otherwise valid link made while Confirmation was required stops counting while its owner lacks Divine Confirmation. It counts again when access returns, without signing in again.'
     : ''
   const confirmationHealthNote = confirmationGateOn
     ? ', and <code>confirmation_gate</code>: the Confirmation gate mode in effect'
