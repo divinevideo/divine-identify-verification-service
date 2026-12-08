@@ -1096,15 +1096,21 @@ describe('POST /auth/confirm with the Confirmation gate', () => {
     for (const key of recordKeysFor('bluesky', s.pubkey)) expect(JSON.parse((await env.CACHE_KV.get(key)) as string).access_required).toBe(true)
   })
 
-  it('a listed account that just got Confirmation links even though a "no" was remembered', async () => {
+  it('a listed account can retry the same confirmation after buying, before the cached refusal expires', async () => {
     const env = gateEnv('twitter', 'off')
     const { s, body } = await ready('twitter', env)
     env.CONFIRMATION_REQUIRED = s.pubkey
-    await env.CACHE_KV.put(confirmationAccessKey(s.pubkey), 'no', { expirationTtl: 60 })
+    const key = oauthVerificationKey('twitter', 'jack', s.pubkey)
+    const accessKey = confirmationAccessKey(s.pubkey)
+    vi.stubGlobal('fetch', accessService('no'))
+    expect(await confirm(env, body)).toEqual({ status: 403, json: GATE_REFUSAL })
+    expect(await env.CACHE_KV.get(key)).toBeNull()
+    expect(await env.CACHE_KV.get(accessKey)).toBe('no')
+
     vi.stubGlobal('fetch', accessService('yes'))
-    expect((await confirm(env, body)).status).toBe(200)
-    expect(JSON.parse((await env.CACHE_KV.get(oauthVerificationKey('twitter', 'jack', s.pubkey))) as string).access_required).toBe(true)
-    expect(await env.CACHE_KV.get(confirmationAccessKey(s.pubkey))).toBe('yes')
+    expect(await confirm(env, body)).toEqual({ status: 200, json: { linked: true, platform: 'twitter', identity: 'jack' } })
+    expect(JSON.parse((await env.CACHE_KV.get(key)) as string)).toMatchObject({ confirmed: true, access_required: true })
+    expect(await env.CACHE_KV.get(accessKey)).toBe('yes')
   })
 
   it.each([['a 500', 'error'], ['a network error', 'throw'], ['a malformed answer', 'malformed']] as const)(
