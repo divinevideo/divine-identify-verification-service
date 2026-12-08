@@ -37,6 +37,10 @@ export type Bindings = {
   // spaces) that are treated as having Confirmation, in every gate mode,
   // without asking the access service.
   CONFIRMATION_TESTERS?: string
+  // A Worker secret listing lowercase hex pubkeys (separated by commas or
+  // spaces) that need Confirmation whatever the gate mode. A tester on this
+  // list is still a tester.
+  CONFIRMATION_REQUIRED?: string
   // Base URL of the access service the gate asks whether a pubkey has Confirmation.
   CONFIRMATION_ACCESS_URL?: string
   // A Worker secret: the bearer token the access service requires.
@@ -85,8 +89,10 @@ export interface OAuthVerification {
   confirm_created_at?: number
   // Stored with no expiry (#90). Set only by storeOAuthVerification, for confirmed Bluesky records.
   kept?: true
-  // Saved while the Confirmation gate was on, so it counts only while the
-  // owner has Confirmation and the gate is on. Records without it are never checked.
+  // Saved while the Confirmation gate was on for the owner (the gate was on, or the
+  // owner was listed in CONFIRMATION_REQUIRED), so it counts only if confirmed. It is
+  // checked only while the gate is on for its owner; then it counts only while they have
+  // Confirmation. Records without it are never checked.
   access_required?: true
 }
 
@@ -106,7 +112,6 @@ export type VerificationCode =
   | 'discord_npub_not_in_message'
   | 'temporarily_unavailable'
   | 'signin_expired'
-  | 'signin_needs_confirmation'
   | 'signin_account_changed'
 
 export interface VerifyClaim {

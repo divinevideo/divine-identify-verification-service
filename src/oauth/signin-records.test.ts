@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Bindings } from '../types'
 import { oauthVerificationKey, deleteOAuthVerification } from './state'
-import { saveSignIn, getCountedSignIn, signInStanding } from './signin-records'
+import { saveSignIn, getCountedSignIn } from './signin-records'
 import { confirmationAccessKey } from './confirmation-access'
 
 const PUBKEY = 'ab'.repeat(32)
@@ -342,6 +342,20 @@ describe('marking sign-ins saved while the Confirmation gate is on', () => {
     await saveSignIn(env, PUBKEY, { platform: 'twitter', identity: 'jack' }, CONFIRMATION)
     expect(read(store, 'twitter', 'jack').access_required).toBeUndefined()
   })
+
+  it.each([undefined, 'off', 'shadow'])('marks both records of a listed account saved with the gate %j', async gate => {
+    const { env, store } = createEnv({ ...(gate ? { CONFIRMATION_GATE: gate } : {}), CONFIRMATION_REQUIRED: PUBKEY } as Partial<Bindings>)
+    await saveSignIn(env, PUBKEY, bluesky, CONFIRMATION)
+    expect(read(store, 'bluesky', HANDLE).access_required).toBe(true)
+    expect(read(store, 'bluesky', DID).access_required).toBe(true)
+  })
+
+  it('does not mark an unlisted account\'s record saved with the gate off while another account is listed', async () => {
+    const { env, store } = createEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'cd'.repeat(32) })
+    await saveSignIn(env, PUBKEY, bluesky, CONFIRMATION)
+    expect(read(store, 'bluesky', HANDLE).access_required).toBeUndefined()
+    expect(read(store, 'bluesky', DID).access_required).toBeUndefined()
+  })
 })
 
 describe('which marked records count', () => {
@@ -381,16 +395,22 @@ describe('which marked records count', () => {
   it('gate on: a marked record counts when the owner has access', async () => {
     answer({ isActive: true })
     const { env } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
-    const standing = await signInStanding(env, 'twitter', 'jack', PUBKEY)
-    expect(standing.counted).toMatchObject({ identity: 'jack' })
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toMatchObject({ identity: 'jack' })
   })
 
-  it('gate on: a marked record without access does not count, and says why', async () => {
+  it('gate on: a marked record without access does not count', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     answer({ isActive: false })
     const { env } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
-    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
     expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
+  })
+
+  it('gate on: a remembered no is trusted when reading a saved link, with no new access fetch', async () => {
+    vi.spyOn(console, 'info').mockImplementation(() => {})
+    const { env, store } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
+    store.set(confirmationAccessKey(PUBKEY), 'no')
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('gate on: a marked record counts when access is unavailable (fail open)', async () => {
@@ -398,36 +418,70 @@ describe('which marked records count', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     answer({}, 500)
     const { env } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
-    expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).not.toBeNull()
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).not.toBeNull()
   })
 
   it('gate on: a marked record that stopped counting counts again once access returns, and the record was never deleted', async () => {
     vi.spyOn(console, 'info').mockImplementation(() => {})
     answer({ isActive: false })
     const { env, store } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
-    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
     expect(store.has(oauthVerificationKey('twitter', 'jack', PUBKEY))).toBe(true)
     // Stands in for the 60 s expiry of the cached "no", which confirmation-access.test.ts pins.
     store.delete(confirmationAccessKey(PUBKEY))
     answer({ isActive: true })
-    expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).not.toBeNull()
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).not.toBeNull()
   })
 
   it.each(['off', 'shadow'])('gate %s: a marked record counts without an access fetch', async gate => {
     const { env } = seeded({ CONFIRMATION_GATE: gate } as Partial<Bindings>, marked)
-    expect((await signInStanding(env, 'twitter', 'jack', PUBKEY)).counted).not.toBeNull()
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).not.toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('gate on: a marked record past its 30 days answers none, without an access fetch', async () => {
+  it.each(['off', 'shadow'])('gate %s, listed account: a marked record without access does not count and is logged as listed', async gate => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {})
+    answer({ isActive: false })
+    const { env } = seeded({ CONFIRMATION_GATE: gate, CONFIRMATION_REQUIRED: PUBKEY } as Partial<Bindings>, marked)
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
+    expect(info.mock.calls.map(c => c.join(' '))).toEqual(['twitter confirmation check for a saved link (on, listed): no'])
+  })
+
+  it('gate off, listed account: a marked record counts when the owner has access', async () => {
+    answer({ isActive: true })
+    const { env } = seeded({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY }, marked)
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toMatchObject({ identity: 'jack' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  // Marked records are only ever saved through /auth/confirm, so an unconfirmed one never counts, whatever the modes.
+  it.each([
+    ['gate on', { CONFIRMATION_GATE: 'on' }],
+    ['gate off, listed account', { CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY }],
+    ['gate off, unlisted account', { CONFIRMATION_GATE: 'off' }],
+  ] as const)('%s: an unconfirmed marked record does not count even when the owner has access, and asks nothing', async (_label, vars) => {
+    answer({ isActive: true })
+    const { env } = seeded(vars, { ...marked, confirmed: undefined })
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('gate off: an unlisted account\'s marked record counts without an access fetch while another account is listed', async () => {
+    answer({ isActive: false })
+    const { env } = seeded({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: 'cd'.repeat(32) }, marked)
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).not.toBeNull()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('gate on: a marked record past its 30 days does not count, without an access fetch', async () => {
     const { env } = seeded({ CONFIRMATION_GATE: 'on' }, marked, 31)
-    expect(await signInStanding(env, 'twitter', 'jack', PUBKEY)).toEqual({ counted: null, reason: 'none' })
+    expect(await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)).toBeNull()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('answers none when there is no record', async () => {
+  it('returns null when there is no record', async () => {
     const { env } = createEnv({ CONFIRMATION_GATE: 'on', ...GATE })
-    expect(await signInStanding(env, 'twitter', 'nobody', PUBKEY)).toEqual({ counted: null, reason: 'none' })
+    expect(await getCountedSignIn(env, 'twitter', 'nobody', PUBKEY)).toBeNull()
   })
 
   it('gate on: a marked Bluesky DID record without access does not count either', async () => {
@@ -435,7 +489,7 @@ describe('which marked records count', () => {
     const { env } = createEnv({ CONFIRMATION_GATE: 'on', ...GATE })
     await saveSignIn(env, PUBKEY, bluesky, CONFIRMATION)
     answer({ isActive: false })
-    expect(await signInStanding(env, 'bluesky', DID, PUBKEY)).toEqual({ counted: null, reason: 'needs_confirmation' })
+    expect(await getCountedSignIn(env, 'bluesky', DID, PUBKEY)).toBeNull()
   })
 
   it('logs a refused or unavailable check for a saved link with platform and mode, never the pubkey or identity', async () => {
@@ -443,10 +497,10 @@ describe('which marked records count', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     answer({ isActive: false })
     const { env, store } = seeded({ CONFIRMATION_GATE: 'on' }, marked)
-    await signInStanding(env, 'twitter', 'jack', PUBKEY)
+    await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)
     store.delete(confirmationAccessKey(PUBKEY))
     answer({}, 500)
-    await signInStanding(env, 'twitter', 'jack', PUBKEY)
+    await getCountedSignIn(env, 'twitter', 'jack', PUBKEY)
     const lines = info.mock.calls.map(c => c.join(' '))
     expect(lines).toEqual([
       'twitter confirmation check for a saved link (on): no',

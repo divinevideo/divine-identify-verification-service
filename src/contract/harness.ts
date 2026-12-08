@@ -39,10 +39,12 @@ export interface ContractConfig {
   TIKTOK_CLIENT_SECRET?: string
   /** "true" turns TikTok sign-in on when its keys are set; production sets "false". */
   TIKTOK_OAUTH_ENABLED?: string
-  /** "off" or unset: what production and this suite run, so the gate never applies. */
+  /** "off" or unset: what production and this suite run, so the gate applies only to pubkeys listed in CONFIRMATION_REQUIRED. */
   CONFIRMATION_GATE?: string
   /** Comma-separated pubkeys that have Divine Confirmation without asking any outside service. */
   CONFIRMATION_TESTERS?: string
+  /** Comma-separated pubkeys that need Divine Confirmation whatever the gate mode; unset by default, set per test through the adapter env. */
+  CONFIRMATION_REQUIRED?: string
 }
 
 export interface ContractEnv {

@@ -50,6 +50,25 @@ describe('GET /auth/confirmation-access (unreleased mobile PR)', () => {
     expect(await res.json()).toEqual({ access: 'yes' })
   })
 
+  it('adds signin_requires for a listed account and keeps access as shipped apps read it', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const { env } = adapter.env({ CONFIRMATION_TESTERS: pubkeyOf(key), CONFIRMATION_REQUIRED: pubkeyOf(key) })
+    const res = await ask(env, await nip98(key))
+    expect(res.status).toBe(200)
+    const body = await res.json() as Record<string, unknown>
+    // Today's apps read only `access`; the extra field must not change it.
+    expect(body.access).toBe('yes')
+    expect(body.signin_requires).toBe('confirmation')
+    expect(Object.keys(body).sort()).toEqual(['access', 'signin_requires'])
+  })
+
+  it('leaves signin_requires out for an account that is not listed', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const { env } = adapter.env({ CONFIRMATION_TESTERS: pubkeyOf(key) })
+    const body = await (await ask(env, await nip98(key))).json()
+    expect(body).not.toHaveProperty('signin_requires')
+  })
+
   it('answers unavailable, not no, when access cannot be checked', async () => {
     // No outside access service is configured, and the signer is not a tester.
     const { env } = adapter.env({})

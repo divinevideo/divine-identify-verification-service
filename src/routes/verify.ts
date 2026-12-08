@@ -8,7 +8,7 @@ import { getVerifier } from '../platforms/registry'
 import { PLATFORM_CHECK_TIME_BUDGET_MS, PlatformUnavailableError, withinTimeBudget } from '../platforms/base'
 import { isDiscordMessageLink, MESSAGE_LINK_HOSTS } from '../platforms/discord'
 import { confirmationAccess, type ConfirmationAccess } from '../oauth/confirmation-access'
-import { signInStanding } from '../oauth/signin-records'
+import { getCountedSignIn } from '../oauth/signin-records'
 import { blueskySignInAccount, signInAccountStillMatches } from '../oauth/signin-account'
 import { tidyClaim } from '../utils/tidy-claim'
 import { setPagePolicy } from '../content-security-policy'
@@ -23,25 +23,15 @@ export const MAX_BATCH_SIZE = 10
 export const SIGNIN_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(['twitter', 'bluesky', 'youtube', 'tiktok'])
 const SIGNIN_PROOF = 'oauth'
 
-// A record that exists but is held back by the Confirmation gate says so with its own code.
-type LapseCode = 'signin_expired' | 'signin_needs_confirmation'
-
-const LAPSE_MESSAGES: Record<LapseCode, string> = {
-  signin_expired: 'No current sign-in verifies this account.',
-  signin_needs_confirmation: 'This sign-in link needs Divine Confirmation to count.',
-}
-
-// A sign-in link with no counting record (it lapsed, was unlinked, was never
-// confirmed, or never happened) says so, instead of the platform's answer for a post
-// named "oauth". The text is a plain fact: third parties see it too, and not
-// every platform offers sign-in.
-function lapsedSignIn(platform: Platform, identity: string, checkedAt: number, cached: boolean, code: LapseCode): VerifyResult {
+// The public answer is the same for every sign-in link without a counting
+// record, including those held back by the Confirmation gate.
+function lapsedSignIn(platform: Platform, identity: string, checkedAt: number, cached: boolean): VerifyResult {
   return {
     platform,
     identity,
     verified: false,
-    error: LAPSE_MESSAGES[code],
-    code,
+    error: 'No current sign-in verifies this account.',
+    code: 'signin_expired',
     checked_at: checkedAt,
     cached,
   }
@@ -108,8 +98,6 @@ interface PendingCheck {
   tidied: { canonical_identity?: string; canonical_proof?: string }
   key: string
   isSignInLink: boolean
-  // What to report if no route verifies the sign-in link. Never stored in the result cache.
-  lapse: LapseCode
   now: number
   startedAt: number
   // Set when a counted Bluesky sign-in's claim now names another account: that
@@ -266,27 +254,23 @@ async function lookFirst(
   if (isSignInLink && normalizedClaim.platform !== 'bluesky') {
     return {
       answer: (async () => {
-        const standing = await signInStanding(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
-        if (standing.counted) return signInAnswer(env, standing.counted, normalizedClaim, tidy, tidied, now)
-        const lapse: LapseCode = standing.reason === 'needs_confirmation' ? 'signin_needs_confirmation' : 'signin_expired'
-        return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false, lapse)
+        const record = await getCountedSignIn(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
+        if (record) return signInAnswer(env, record, normalizedClaim, tidy, tidied, now)
+        return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false)
       })(),
     }
   }
 
   // A sign-in record answers first, so a result cached before a fresh sign-in
   // (a failed check, or one made right after an unlink) can't hide it.
-  let lapse: LapseCode = 'signin_expired'
   if (SIGNIN_PLATFORMS.has(normalizedClaim.platform)) {
-    const standing = await signInStanding(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
-    if (standing.counted) {
+    const record = await getCountedSignIn(env, normalizedClaim.platform, tidy.identity, normalizedClaim.pubkey, accessFor)
+    if (record) {
       if (normalizedClaim.platform === 'bluesky') {
-        return { signIn: signInLook(env, standing.counted, { claim: normalizedClaim, tidy, tidied, key, isSignInLink, lapse, now, startedAt }) }
+        return { signIn: signInLook(env, record, { claim: normalizedClaim, tidy, tidied, key, isSignInLink, now, startedAt }) }
       }
-      return { answer: signInAnswer(env, standing.counted, normalizedClaim, tidy, tidied, now) }
+      return { answer: signInAnswer(env, record, normalizedClaim, tidy, tidied, now) }
     }
-    // The free routes (proof posts, Bluesky identity-link records) still get their turn below.
-    if (standing.reason === 'needs_confirmation') lapse = 'signin_needs_confirmation'
   }
 
   // Then the result cache
@@ -294,12 +278,12 @@ async function lookFirst(
   if (cached) {
     // A failure Bluesky gave this sign-in link earlier; an outage stays "try again".
     if (isSignInLink && !cached.verified && cached.code !== 'temporarily_unavailable') {
-      return { answer: Promise.resolve(lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, cached.checked_at, true, lapse)) }
+      return { answer: Promise.resolve(lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, cached.checked_at, true)) }
     }
     return { answer: Promise.resolve(cachedAnswer(normalizedClaim, cached, tidied)) }
   }
 
-  return { check: { claim: normalizedClaim, tidy, tidied, key, isSignInLink, lapse, now, startedAt } }
+  return { check: { claim: normalizedClaim, tidy, tidied, key, isSignInLink, now, startedAt } }
 }
 
 // A claim the limits had no unit for. It is not remembered: the next request
@@ -329,7 +313,7 @@ function refusedAnswer(check: PendingCheck, refusal: CheckRefusal): VerifyResult
 }
 
 async function checkPlatform(check: PendingCheck, env: Bindings): Promise<VerifyResult> {
-  const { claim: normalizedClaim, tidy, tidied, key, isSignInLink, lapse, now, startedAt, movedTo } = check
+  const { claim: normalizedClaim, tidy, tidied, key, isSignInLink, now, startedAt, movedTo } = check
 
   // Convert hex pubkey to npub for content search
   const npub = hexToNpub(normalizedClaim.pubkey)
@@ -410,7 +394,7 @@ async function checkPlatform(check: PendingCheck, env: Bindings): Promise<Verify
   // A Bluesky sign-in link with no identity-link record either: the cache keeps
   // Bluesky's own answer, and the person is told to sign in again.
   if (isSignInLink && !result.verified) {
-    return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false, lapse)
+    return lapsedSignIn(normalizedClaim.platform, normalizedClaim.identity, now, false)
   }
 
   return {
