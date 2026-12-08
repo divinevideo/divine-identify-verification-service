@@ -15,7 +15,7 @@ const NPUB = hexToNpub(PUBKEY)
 const DID = 'did:plc:abcdefghijklmnopqrstuvwx'
 const PDS = 'https://example-pds.test'
 const ACCESS_URL = 'https://access.example.test/v1/entitlements'
-const NEEDS = 'No current sign-in verifies this account.'
+const LAPSED_MESSAGE = 'No current sign-in verifies this account.'
 
 type Answer = { verified: boolean; error?: string; code?: string; method?: string }
 
@@ -119,7 +119,7 @@ describe.each(ROUTES)('%s, gate on', (_route, check) => {
   it.each(ACCOUNTS)('%s: a marked record without access gives signin_expired', async (platform, identity) => {
     const { env, store } = makeEnv(); markedRecord(store, platform, identity); access('no')
     const answer = await check(env, platform, identity, 'oauth')
-    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: NEEDS })
+    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
   })
 
   it.each(ACCOUNTS)('%s: an unmarked record counts with no fetch', async (platform, identity) => {
@@ -144,17 +144,19 @@ describe.each(ROUTES)('%s, gate on', (_route, check) => {
 
 describe('gate on, edge cases', () => {
   it('a held-back link\'s answer is identical to a lapsed link\'s', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    const expiredOwner = 'cd'.repeat(32)
     const { env, store } = makeEnv()
-    markedRecord(store, 'twitter', 'jack'); markedRecord(store, 'twitter', 'jack', { ageDays: 31, pubkey: 'cd'.repeat(32) })
-    access({ [PUBKEY]: 'no', ['cd'.repeat(32)]: 'yes' })
+    markedRecord(store, 'twitter', 'jack')
+    markedRecord(store, 'twitter', 'jack', { ageDays: 31, pubkey: expiredOwner })
+    access({ [PUBKEY]: 'no', [expiredOwner]: 'yes' })
     const [held, lapsed] = await postClaims(env, [
       { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY },
-      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: 'cd'.repeat(32) },
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: expiredOwner },
     ])
     expect(held.code).toBe('signin_expired')
-    const { pubkey: _a, ...heldRest } = held as Answer & { pubkey?: string }
-    const { pubkey: _b, ...lapsedRest } = lapsed as Answer & { pubkey?: string }
-    expect(heldRest).toEqual(lapsedRest)
+    expect(held).toEqual(lapsed)
+    expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
   })
 
   it('no /verify answer contains "Confirmation"', async () => {
@@ -188,7 +190,7 @@ describe('gate on, edge cases', () => {
   it('a marked Bluesky record without access and no identity-link record gives signin_expired', async () => {
     const { env, store } = makeEnv(); markedRecord(store, 'bluesky', BSKY); access('no', blueskyRoutes([]))
     const answer = await single(env, 'bluesky', BSKY, 'oauth')
-    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: NEEDS })
+    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
   })
 
   it('the lapse code is never stored in the result cache', async () => {
@@ -244,7 +246,7 @@ describe('gate on, edge cases', () => {
 
     expect(results).toHaveLength(3)
     for (const result of results) {
-      expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: NEEDS })
+      expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
     }
     expect(accessCalls()).toBe(1)
     const accessWrites = kv.put.mock.calls.filter(([key]) => key === confirmationAccessKey(PUBKEY))
@@ -290,7 +292,7 @@ describe('gate on, edge cases', () => {
 
     expect(results).toHaveLength(4)
     for (const result of results.slice(0, 2)) expect(result).toMatchObject({ verified: true, method: 'oauth' })
-    for (const result of results.slice(2)) expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: NEEDS })
+    for (const result of results.slice(2)) expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
     expect(accessUrls().sort()).toEqual([`${ACCESS_URL}/${PUBKEY}`, `${ACCESS_URL}/${OTHER}`])
     // Each answer is cached once, under its own pubkey.
     for (const [pubkey, answer] of [[PUBKEY, 'yes'], [OTHER, 'no']]) {
@@ -369,7 +371,7 @@ describe('gate off, listed account', () => {
       { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: OTHER },
     ])
 
-    expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired', error: NEEDS })
+    expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
     expect(results[1]).toMatchObject({ verified: true, method: 'oauth' })
     expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
   })

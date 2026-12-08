@@ -107,51 +107,34 @@ export async function saveSignIn(env: Bindings, pubkey: string, account: SignedI
   }
 }
 
-export type SignInStanding = { counted: OAuthVerification } | { counted: null; reason: 'none' | 'needs_confirmation' }
-
 /**
- * Whether the sign-in record for a claim counts, and if not, why. Every reader
- * goes through here: once confirmation is required, only confirmed records
- * count, and a record counts only while its lifetime (signin-lifetime.ts)
- * lasts. A record also doesn't count while its platform's links are switched
- * off (signin-switch.ts). A record saved while the Confirmation gate was on
- * for its owner (access_required: the gate was on, or the owner was listed in
- * CONFIRMATION_REQUIRED) counts only if it was confirmed. It is checked only
- * while the gate is on for its owner; then it counts only while they have
- * Confirmation; an unavailable access check counts. Records are never deleted here, so a link counts again
- * once access returns, or once the gate is turned off and the owner is no
- * longer listed.
+ * Returns a sign-in record while its platform is enabled and its lifetime
+ * lasts. Required mode and all access-marked records need a confirmed sign-in.
+ * While the owner's Confirmation gate is on, marked records count if the
+ * owner has access or the access service is unavailable. Keeping the record
+ * lets it count again when access returns or the owner's gate is switched off.
  */
-export async function signInStanding(
+export async function getCountedSignIn(
   env: Bindings,
   platform: string,
   identity: string,
   pubkey: string,
   accessFor: (pubkey: string) => Promise<ConfirmationAccess> = (pk) => confirmationAccess(env, pk),
-): Promise<SignInStanding> {
-  const none = { counted: null, reason: 'none' } as const
-  if (signInLinksAreOff(env, platform)) return none
+): Promise<OAuthVerification | null> {
+  if (signInLinksAreOff(env, platform)) return null
   const record = await getOAuthVerification(env.CACHE_KV, platform, identity, pubkey)
-  if (!record) return none
-  if (signInConfirmationMode(env) === 'required' && record.confirmed !== true) return none
-  // Marked records are only ever saved through /auth/confirm, so an unconfirmed
-  // one never counts, whatever the modes. Checked before any access fetch.
-  if (record.access_required === true && record.confirmed !== true) return none
-  if (!signInIsCurrent(record, Math.floor(Date.now() / 1000))) return none
+  if (!record) return null
+  if ((signInConfirmationMode(env) === 'required' || record.access_required === true) && record.confirmed !== true) return null
+  if (!signInIsCurrent(record, Math.floor(Date.now() / 1000))) return null
   if (record.access_required === true && confirmationGateFor(env, pubkey) === 'on') {
     const access = await accessFor(pubkey)
     if (access !== 'yes') {
       const listed = isConfirmationRequiredFor(env, pubkey)
       console.info(`${platform} confirmation check for a saved link (on${listed ? ', listed' : ''}): ${access}`)
-      if (access === 'no') return { counted: null, reason: 'needs_confirmation' }
+      if (access === 'no') return null
     }
   }
-  return { counted: record }
-}
-
-/** The sign-in record for a claim, if it counts (see signInStanding). The single reader. */
-export async function getCountedSignIn(env: Bindings, platform: string, identity: string, pubkey: string): Promise<OAuthVerification | null> {
-  return (await signInStanding(env, platform, identity, pubkey)).counted
+  return record
 }
 
 /**
