@@ -105,6 +105,38 @@ describe('confirmationAccess', () => {
     expect(timeout).toHaveBeenCalledWith(3000)
   })
 
+  describe('a remembered no', () => {
+    it('is trusted by default, with no fetch', async () => {
+      const env = gateEnv()
+      await env.CACHE_KV.put(confirmationAccessKey(PUBKEY), 'no', { expirationTtl: 60 })
+      expect(await confirmationAccess(env, PUBKEY)).toBe('no')
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it('is ignored with trustCachedNo false: the service is asked and its yes is cached', async () => {
+      const env = gateEnv()
+      await env.CACHE_KV.put(confirmationAccessKey(PUBKEY), 'no', { expirationTtl: 60 })
+      fetchMock.mockResolvedValue(json({ isActive: true }))
+      expect(await confirmationAccess(env, PUBKEY, { trustCachedNo: false })).toBe('yes')
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(await env.CACHE_KV.get(confirmationAccessKey(PUBKEY))).toBe('yes')
+    })
+
+    it('with trustCachedNo false and the service unreachable, answers unavailable', async () => {
+      const env = gateEnv()
+      await env.CACHE_KV.put(confirmationAccessKey(PUBKEY), 'no', { expirationTtl: 60 })
+      fetchMock.mockRejectedValue(new TypeError('network down'))
+      expect(await confirmationAccess(env, PUBKEY, { trustCachedNo: false })).toBe('unavailable')
+    })
+
+    it('with trustCachedNo false, a remembered yes is still used with no fetch', async () => {
+      const env = gateEnv()
+      await env.CACHE_KV.put(confirmationAccessKey(PUBKEY), 'yes', { expirationTtl: 300 })
+      expect(await confirmationAccess(env, PUBKEY, { trustCachedNo: false })).toBe('yes')
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+  })
+
   it('answers no for isActive false', async () => {
     fetchMock.mockResolvedValue(json({ isActive: false }))
     expect(await confirmationAccess(gateEnv(), PUBKEY)).toBe('no')

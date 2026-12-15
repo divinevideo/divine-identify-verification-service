@@ -1,5 +1,6 @@
-// ABOUTME: Tests /verify with the Confirmation gate on: a sign-in link saved while the gate is on, whose owner lacks Confirmation
-// ABOUTME: tries the free routes first, then reports signin_needs_confirmation instead of signin_expired.
+// ABOUTME: Tests /verify with the Confirmation gate on, or for an account listed in CONFIRMATION_REQUIRED: a sign-in link saved
+// ABOUTME: while Confirmation was required, whose owner lacks it, tries the free routes first, then answers
+// ABOUTME: exactly as a lapsed link does, so /verify never says whether the owner has Confirmation.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import worker from '../index'
 import type { Bindings } from '../types'
@@ -14,7 +15,7 @@ const NPUB = hexToNpub(PUBKEY)
 const DID = 'did:plc:abcdefghijklmnopqrstuvwx'
 const PDS = 'https://example-pds.test'
 const ACCESS_URL = 'https://access.example.test/v1/entitlements'
-const NEEDS = 'This sign-in link needs Divine Confirmation to count.'
+const LAPSED_MESSAGE = 'No current sign-in verifies this account.'
 
 type Answer = { verified: boolean; error?: string; code?: string; method?: string }
 
@@ -115,10 +116,10 @@ const LINK_RECORD = {
 
 
 describe.each(ROUTES)('%s, gate on', (_route, check) => {
-  it.each(ACCOUNTS)('%s: a marked record without access gives signin_needs_confirmation', async (platform, identity) => {
+  it.each(ACCOUNTS)('%s: a marked record without access gives signin_expired', async (platform, identity) => {
     const { env, store } = makeEnv(); markedRecord(store, platform, identity); access('no')
     const answer = await check(env, platform, identity, 'oauth')
-    expect(answer).toMatchObject({ verified: false, code: 'signin_needs_confirmation', error: NEEDS })
+    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
   })
 
   it.each(ACCOUNTS)('%s: an unmarked record counts with no fetch', async (platform, identity) => {
@@ -142,6 +143,35 @@ describe.each(ROUTES)('%s, gate on', (_route, check) => {
 })
 
 describe('gate on, edge cases', () => {
+  it('a held-back link\'s answer is identical to a lapsed link\'s', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+    const expiredOwner = 'cd'.repeat(32)
+    const { env, store } = makeEnv()
+    markedRecord(store, 'twitter', 'jack')
+    markedRecord(store, 'twitter', 'jack', { ageDays: 31, pubkey: expiredOwner })
+    access({ [PUBKEY]: 'no', [expiredOwner]: 'yes' })
+    const [held, lapsed] = await postClaims(env, [
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY },
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: expiredOwner },
+    ])
+    expect(held.code).toBe('signin_expired')
+    expect(held).toEqual(lapsed)
+    expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
+  })
+
+  it('no /verify answer contains "Confirmation"', async () => {
+    const { env, store } = makeEnv()
+    for (const [platform, identity] of ACCOUNTS) markedRecord(store, platform, identity)
+    markedRecord(store, 'bluesky', BSKY)
+    access('no', blueskyRoutes([]))
+    const results = await postClaims(env, [
+      ...ACCOUNTS.map(([platform, identity]) => ({ platform, identity, proof: 'oauth', pubkey: PUBKEY })),
+      { platform: 'bluesky', identity: BSKY, proof: 'oauth', pubkey: PUBKEY },
+    ])
+    expect(results.every((r) => r.code === 'signin_expired')).toBe(true)
+    expect(JSON.stringify(results)).not.toContain('Confirmation')
+  })
+
   it('a marked record past its lifetime gives signin_expired, without an access fetch', async () => {
     const { env, store } = makeEnv(); markedRecord(store, 'twitter', 'jack', { ageDays: 31 }); access('no')
     const answer = await single(env, 'twitter', 'jack', 'oauth')
@@ -157,10 +187,10 @@ describe('gate on, edge cases', () => {
     expect(answer.method).toBe('identity_link')
   })
 
-  it('a marked Bluesky record without access and no identity-link record gives signin_needs_confirmation', async () => {
+  it('a marked Bluesky record without access and no identity-link record gives signin_expired', async () => {
     const { env, store } = makeEnv(); markedRecord(store, 'bluesky', BSKY); access('no', blueskyRoutes([]))
     const answer = await single(env, 'bluesky', BSKY, 'oauth')
-    expect(answer).toMatchObject({ verified: false, code: 'signin_needs_confirmation', error: NEEDS })
+    expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
   })
 
   it('the lapse code is never stored in the result cache', async () => {
@@ -168,15 +198,14 @@ describe('gate on, edge cases', () => {
     await single(env, 'bluesky', BSKY, 'oauth')
     const cached = store.get(cacheKey('bluesky', BSKY, 'oauth', PUBKEY))
     expect(cached).toBeDefined()
-    expect(cached).not.toContain('signin_needs_confirmation')
     expect(cached).not.toContain('signin_expired')
   })
 
-  it('a marked Bluesky record without access and a cached Bluesky failure gives signin_needs_confirmation, without asking Bluesky', async () => {
+  it('a marked Bluesky record without access and a cached Bluesky failure gives signin_expired, without asking Bluesky', async () => {
     const { env, store } = makeEnv(); markedRecord(store, 'bluesky', BSKY); access('no')
     store.set(cacheKey('bluesky', BSKY, 'oauth', PUBKEY), JSON.stringify({ verified: false, error: 'Bluesky post not found', checked_at: 1, type: 'failed' }))
     const answer = await single(env, 'bluesky', BSKY, 'oauth')
-    expect(answer.code).toBe('signin_needs_confirmation')
+    expect(answer.code).toBe('signin_expired')
     expect(fetchMock.mock.calls.every(([u]) => String(u).startsWith(ACCESS_URL))).toBe(true)
   })
 
@@ -217,7 +246,7 @@ describe('gate on, edge cases', () => {
 
     expect(results).toHaveLength(3)
     for (const result of results) {
-      expect(result).toMatchObject({ verified: false, code: 'signin_needs_confirmation', error: NEEDS })
+      expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
     }
     expect(accessCalls()).toBe(1)
     const accessWrites = kv.put.mock.calls.filter(([key]) => key === confirmationAccessKey(PUBKEY))
@@ -240,8 +269,8 @@ describe('gate on, edge cases', () => {
       { platform: 'twitter', identity: 'jack', proof, pubkey: PUBKEY },
     ])
 
-    expect(results[0]).toMatchObject({ verified: false, code: 'signin_needs_confirmation' })
-    expect(results[1]).toMatchObject({ verified: false, code: 'signin_needs_confirmation' })
+    expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired' })
+    expect(results[1]).toMatchObject({ verified: false, code: 'signin_expired' })
     expect(results[2]).toMatchObject({ verified: true, method: 'proof_post' })
     expect(accessCalls()).toBe(1)
     expect(kv.put.mock.calls.filter(([key]) => key === confirmationAccessKey(PUBKEY))).toHaveLength(1)
@@ -263,7 +292,7 @@ describe('gate on, edge cases', () => {
 
     expect(results).toHaveLength(4)
     for (const result of results.slice(0, 2)) expect(result).toMatchObject({ verified: true, method: 'oauth' })
-    for (const result of results.slice(2)) expect(result).toMatchObject({ verified: false, code: 'signin_needs_confirmation', error: NEEDS })
+    for (const result of results.slice(2)) expect(result).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
     expect(accessUrls().sort()).toEqual([`${ACCESS_URL}/${PUBKEY}`, `${ACCESS_URL}/${OTHER}`])
     // Each answer is cached once, under its own pubkey.
     for (const [pubkey, answer] of [[PUBKEY, 'yes'], [OTHER, 'no']]) {
@@ -299,7 +328,7 @@ describe('gate on, edge cases', () => {
     await vi.waitFor(() => expect(githubFetched).toBe(true))
     releaseAccess()
     const results = await pending
-    expect(results[0]).toMatchObject({ verified: false, code: 'signin_needs_confirmation' })
+    expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired' })
     expect(results[1]).toMatchObject({ verified: false })
   })
 
@@ -325,6 +354,26 @@ describe('gate on, edge cases', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+describe('gate off, listed account', () => {
+  it('holds back only the listed owner\'s marked sign-in link when one batch mixes a listed and an unlisted owner', async () => {
+    const OTHER = 'cd'.repeat(32)
+    const { env, store } = makeEnv({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: PUBKEY })
+    markedRecord(store, 'twitter', 'jack', { pubkey: PUBKEY })
+    markedRecord(store, 'twitter', 'jack', { pubkey: OTHER })
+    // Neither owner has Confirmation, so only the per-account mode decides which link is held back.
+    access({ [PUBKEY]: 'no', [OTHER]: 'no' })
+
+    const results = await postClaims(env, [
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: PUBKEY },
+      { platform: 'twitter', identity: 'jack', proof: 'oauth', pubkey: OTHER },
+    ])
+
+    expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
+    expect(results[1]).toMatchObject({ verified: true, method: 'oauth' })
+    expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
   })
 })
 

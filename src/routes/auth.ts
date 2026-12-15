@@ -16,7 +16,7 @@ import { startTwitterOAuth, handleTwitterCallback } from '../oauth/twitter'
 import { startBlueskyOAuth, handleBlueskyCallback, blueskyClientMetadata } from '../oauth/bluesky'
 import { startYouTubeOAuth, handleYouTubeCallback } from '../oauth/youtube'
 import { startTikTokOAuth, handleTikTokCallback, isTikTokOAuthUsable } from '../oauth/tiktok'
-import { confirmationGate } from '../oauth/confirmation-gate'
+import { confirmationGate, confirmationGateFor } from '../oauth/confirmation-gate'
 import { confirmationAccess } from '../oauth/confirmation-access'
 import { signInLinksAreOff } from '../oauth/signin-switch'
 import signInConfirm from './signin-confirm'
@@ -256,13 +256,16 @@ auth.post('/nostr/login', async (c) => {
 // before it shows the sign-in button or the card offering Confirmation.
 // GET /auth/confirmation-access
 // Authorization: Nostr <base64 NIP-98 event whose u tag is this URL and method GET>
-// Answers 200 {"access":"yes"|"no"|"unavailable"}. Refusals carry no code: the
-// app reads any other status or body as unknown.
+// Answers 200 {"access":"yes"|"no"|"unavailable"}, plus "signin_requires":"confirmation"
+// when this account needs Confirmation to link by signing in. Refusals carry no
+// code: the app reads any other status or body as unknown.
 //
 // Only the signer's own pubkey is ever looked up. Nothing in the query or a
 // body can name another, so the answer never reveals anyone else's status.
-// The answer does not depend on CONFIRMATION_GATE: apps act on it only while
-// /platforms reports signin_requires.
+// `access` does not depend on CONFIRMATION_GATE. `signin_requires` reports
+// whether this account needs Confirmation to link by signing in: it is present
+// when the account is listed in CONFIRMATION_REQUIRED or the gate is on, and
+// absent otherwise. Apps that read only `access` are unaffected.
 //
 // No replay store. Treat the signed header as a short-lived credential for
 // the signer's access status: it can be reused within ±60 seconds of created_at.
@@ -308,9 +311,10 @@ auth.all('/confirmation-access', async (c) => {
     return refuse(verification.status, verification.error)
   }
 
-  const access = await confirmationAccess(c.env, verification.event.pubkey)
+  const access = await confirmationAccess(c.env, verification.event.pubkey, { trustCachedNo: false })
   console.info(`Confirmation access: ${access}`)
-  return c.json({ access })
+  const requiresConfirmation = confirmationGateFor(c.env, verification.event.pubkey) === 'on'
+  return c.json(requiresConfirmation ? { access, signin_requires: 'confirmation' as const } : { access })
 })
 
 const OAUTH_PLATFORMS = new Set(['twitter', 'bluesky', 'youtube', 'tiktok'])
@@ -463,6 +467,9 @@ function finishSignIn(c: Context<{ Bindings: Bindings }>, platform: OAuthPlatfor
     // reporting it linked.
     if (refusedWhileOff) Object.assign(params, unfinishedSignIn('signin_unavailable', 'Sign-in links for this platform are switched off right now.'))
     // While the gate is shadow or on nothing was saved, so nothing is linked.
+    // The global gate only, unlike holdSignIn's save: this answer must not
+    // depend on whether the unproven pubkey is listed in CONFIRMATION_REQUIRED,
+    // so a listed account's skipped save is answered like any other.
     else if (confirmationGate(c.env) === 'off') params.oauth_verified = 'true'
   }
   const confirm = result.confirmCode ? { code: result.confirmCode, placement: confirmCodePlacement(c.env) } : undefined

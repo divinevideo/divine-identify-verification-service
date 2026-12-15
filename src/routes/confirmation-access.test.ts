@@ -6,6 +6,7 @@ import { bytesToHex, hexToBytes } from '@noble/curves/utils.js'
 import type { Bindings } from '../types'
 import type { SignedNostrEvent } from '../utils/nostr-event'
 import worker from '../index'
+import { confirmationAccessKey } from '../oauth/confirmation-access'
 
 const ORIGIN = 'https://verifier.divine.video'
 const ACCESS_URL = `${ORIGIN}/auth/confirmation-access`
@@ -104,6 +105,48 @@ describe('GET /auth/confirmation-access', () => {
       expect(fetchMock).toHaveBeenCalledTimes(1)
       expect(String(fetchMock.mock.calls[0][0]).endsWith(`/${pubkeyOf(key)}`)).toBe(true)
     }
+  })
+
+  it('asks again instead of trusting a remembered no', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const e = env()
+    await e.CACHE_KV.put(confirmationAccessKey(pubkeyOf(key)), 'no', { expirationTtl: 60 })
+    const res = await ask(e, nostrHeader(await signNip98(key)))
+    expect(await res.json()).toEqual({ access: 'yes' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports signin_requires for a listed signer while the gate is off', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ access: 'yes', signin_requires: 'confirmation' })
+  })
+
+  it('leaves signin_requires out entirely for an unlisted signer while the gate is off', async () => {
+    const listed = pubkeyOf(schnorr.utils.randomSecretKey())
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'off', CONFIRMATION_REQUIRED: listed }), nostrHeader(await signNip98(key)))
+    const body = await res.json()
+    expect(body).toEqual({ access: 'yes' })
+    expect(body).not.toHaveProperty('signin_requires')
+  })
+
+  it('leaves signin_requires out for an unlisted signer in shadow mode, and reports it for a listed one', async () => {
+    const listed = schnorr.utils.randomSecretKey()
+    const unlisted = schnorr.utils.randomSecretKey()
+    const e = env({ CONFIRMATION_GATE: 'shadow', CONFIRMATION_REQUIRED: pubkeyOf(listed) })
+    const unlistedBody = await (await ask(e, nostrHeader(await signNip98(unlisted)))).json()
+    expect(unlistedBody).toEqual({ access: 'yes' })
+    expect(unlistedBody).not.toHaveProperty('signin_requires')
+    expect(await (await ask(e, nostrHeader(await signNip98(listed)))).json()).toEqual({ access: 'yes', signin_requires: 'confirmation' })
+  })
+
+  it('reports signin_requires for any signer while the gate is on, whatever the access answer', async () => {
+    fetchMock.mockImplementation(async () => json({ isActive: false }))
+    const key = schnorr.utils.randomSecretKey()
+    const res = await ask(env({ CONFIRMATION_GATE: 'on' }), nostrHeader(await signNip98(key)))
+    expect(await res.json()).toEqual({ access: 'no', signin_requires: 'confirmation' })
   })
 
   it('answers about the signer only, whatever the query names', async () => {

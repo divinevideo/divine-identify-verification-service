@@ -54,8 +54,18 @@ function configuredAccessToken(raw: string | undefined): string | null {
   return trimmed
 }
 
-/** Whether this pubkey has Divine Confirmation access. Cached yes 300 s and no 60 s; unavailable is never cached. */
-export async function confirmationAccess(env: Bindings, pubkey: string): Promise<ConfirmationAccess> {
+/**
+ * Whether this pubkey has Divine Confirmation access. Cached yes 300 s and no 60 s; unavailable is never cached.
+ * Read paths trust a cached "no". A caller acting on the account's own request (confirming a sign-in, asking
+ * for its own access) passes trustCachedNo: false, so someone who just got Confirmation is not refused by a
+ * remembered "no": the service is asked and the fresh answer replaces the cached one.
+ */
+export async function confirmationAccess(
+  env: Bindings,
+  pubkey: string,
+  options: { trustCachedNo?: boolean } = {},
+): Promise<ConfirmationAccess> {
+  const trustCachedNo = options.trustCachedNo ?? true
   // The service accepts only lowercase hex, so anything else has no access.
   if (!/^[0-9a-f]{64}$/.test(pubkey)) return 'no'
   if (isConfirmationTester(env, pubkey)) return 'yes'
@@ -67,7 +77,7 @@ export async function confirmationAccess(env: Bindings, pubkey: string): Promise
   const key = confirmationAccessKey(pubkey)
   try {
     const cached = await env.CACHE_KV.get(key)
-    if (cached === 'yes' || cached === 'no') return cached
+    if (cached === 'yes' || (cached === 'no' && trustCachedNo)) return cached
   } catch {
     // A failed cache read is a miss: ask the service.
   }

@@ -53,6 +53,7 @@ DISCORD_VERIFY_CHANNEL_ID = "1484771306179133582"
 # wrangler secret put so the mode can change without a deploy):
 # CONFIRMATION_GATE - off | shadow | on
 # CONFIRMATION_TESTERS - lowercase hex pubkeys, separated by commas or spaces
+# CONFIRMATION_REQUIRED - lowercase hex pubkeys that need Confirmation whatever the gate mode
 # CONFIRMATION_ACCESS_URL - base URL of the access service
 # CONFIRMATION_ACCESS_TOKEN - bearer token for the access service
 
