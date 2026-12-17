@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach } from 'vitest'
 
 // We test the PAR nonce retry logic by calling startBlueskyOAuth with mocked
 // fetch, crypto, and KV. The function lives in bluesky.ts and is exported.
