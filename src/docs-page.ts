@@ -231,7 +231,7 @@ Content-Type: application/json
     <section id="get-verify">
       <h2>GET /verify/:platform/:identity/:proof &mdash; URL-Based Verification</h2>
       <p>Verify via URL. Returns HTML for browsers, JSON for API clients. Add <code>?format=json</code> to force JSON.</p>
-      <p>A <code>/</code> inside the identity or proof can always be sent as <code>%2F</code>. A raw <code>/</code> is read as part of the proof, except on Mastodon and YouTube, where it is read as part of the identity, so a slash in a proof on those two needs <code>%2F</code>.</p>
+      <p>A <code>/</code> inside the identity or proof can always be sent as <code>%2F</code>. A raw <code>/</code> is read as part of the proof, except on Mastodon and YouTube, where it is read as part of the identity, so a slash in a proof on those two needs <code>%2F</code>. A raw <code>/</code> at the very end means no proof.</p>
 
       <h4>Examples</h4>
       <pre>GET ${origin}/verify/github/octocat/aa5a315d61ae9438b18d?pubkey=7e7e9c42...4e
