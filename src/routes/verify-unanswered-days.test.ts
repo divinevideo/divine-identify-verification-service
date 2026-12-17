@@ -226,3 +226,32 @@ describe('a Mastodon check that ran out of time', () => {
     expect([...store.keys()].filter(key => key.startsWith('unanswered|'))).toEqual([])
   })
 })
+
+describe('a Mastodon server whose requests time out', () => {
+  // A timeout can come from Divine's side too, for example requests queued
+  // behind slower claims in the same batch, so it never counts (#124).
+  it('never counts a request that times out, however many days it happens', async () => {
+    const { env, store } = createEnv()
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('The operation timed out.', 'TimeoutError') }))
+    for (const day of range(1, 8)) {
+      onDay(day)
+      expect(await check(env)).toMatchObject({ verified: false, code: 'temporarily_unavailable' })
+    }
+    expect([...store.keys()].filter(key => key.startsWith('unanswered|'))).toEqual([])
+  })
+
+  it('never counts an answer that stops arriving before its time runs out', async () => {
+    const { env, store } = createEnv()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('{"account":'))
+        controller.error(new DOMException('The operation timed out.', 'TimeoutError'))
+      },
+    }), { status: 200 })))
+    for (const day of range(1, 8)) {
+      onDay(day)
+      expect(await check(env)).toMatchObject({ verified: false, code: 'temporarily_unavailable' })
+    }
+    expect([...store.keys()].filter(key => key.startsWith('unanswered|'))).toEqual([])
+  })
+})

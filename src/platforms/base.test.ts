@@ -76,6 +76,18 @@ describe('fetchFromPlatform', () => {
     await expect(pending).rejects.toBeInstanceOf(PlatformUnavailableError)
     await expect(pending).rejects.toThrow("Example couldn't be reached (TimeoutError)")
   })
+
+  // A timeout can come from Divine's side as well as the platform's, so it is
+  // marked and never counted against the person's server (#124).
+  it.each([
+    ['times out', () => timedOut(), true],
+    ['is aborted', () => new DOMException('The operation was aborted.', 'AbortError'), true],
+    ['fails to connect', () => new TypeError('fetch failed'), false],
+  ])('marks whether a request that %s timed out', async (_label, failure, wasTimeout) => {
+    const fetcher = async () => { throw failure() }
+    await expect(fetchFromPlatform('Example', 'https://example.com/a', undefined, fetcher))
+      .rejects.toMatchObject({ name: 'PlatformUnavailableError', timedOut: wasTimeout })
+  })
 })
 
 describe('readText', () => {
@@ -111,6 +123,23 @@ describe('readText', () => {
 
     await expect(pending).rejects.toBeInstanceOf(PlatformUnavailableError)
     await expect(pending).rejects.toThrow('Example stopped answering (TimeoutError)')
+  })
+
+  it('marks an answer that stops arriving because its time ran out as timed out', async () => {
+    const abort = new AbortController()
+    const pending = readText(stallsAfter('{"', abort.signal), 'Example')
+    abort.abort(timedOut())
+    await expect(pending).rejects.toMatchObject({ timedOut: true })
+  })
+
+  it('does not mark an answer whose connection broke as timed out', async () => {
+    const broken = new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encode('{"'))
+        controller.error(new TypeError('connection reset'))
+      },
+    }))
+    await expect(readText(broken, 'Example')).rejects.toMatchObject({ name: 'PlatformUnavailableError', timedOut: false })
   })
 })
 
@@ -240,5 +269,22 @@ describe('onPersonsServer', () => {
 
   it('returns what the work returns', async () => {
     expect(await onPersonsServer('social.example', async () => 42)).toBe(42)
+  })
+})
+
+describe('onPersonsServer and timeouts', () => {
+  // A timeout may be Divine's own doing (requests queued behind slower ones),
+  // so it never names the person's server and never counts against it.
+  it('names no server on a request that timed out', async () => {
+    const fetcher = async () => { throw timedOut() }
+    const pending = onPersonsServer('social.example', () => fetchFromPlatform('Mastodon', 'https://social.example/a', undefined, fetcher))
+    await expect(pending).rejects.toBeInstanceOf(PlatformUnavailableError)
+    await expect(pending).rejects.toMatchObject({ server: undefined })
+  })
+
+  it('names the server on a request that failed to connect', async () => {
+    const fetcher = async () => { throw new TypeError('fetch failed') }
+    await expect(onPersonsServer('social.example', () => fetchFromPlatform('Mastodon', 'https://social.example/a', undefined, fetcher)))
+      .rejects.toMatchObject({ server: 'social.example' })
   })
 })
