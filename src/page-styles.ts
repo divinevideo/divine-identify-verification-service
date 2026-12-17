@@ -201,6 +201,9 @@ export const PAGE_STYLES = `
     th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid rgba(7, 36, 27, 0.12); font-size: 0.9rem; }
     th { color: rgba(7, 36, 27, 0.6); font-weight: 700; font-family: 'Bricolage Grotesque', sans-serif; }
     td code { font-size: 0.82rem; }
+    /* A long inline JSON value has no break point either; break it only when
+       it doesn't fit a phone's line. */
+    section p code { overflow-wrap: anywhere; }
     /* A table wider than a phone scrolls inside this box, not the whole page.
        The margin moves to the box so the spacing around tables is unchanged. */
     .table-scroll { overflow-x: auto; margin: 0.5rem 0; }

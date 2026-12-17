@@ -113,6 +113,14 @@ describe('GET /docs', () => {
     }
   })
 
+  // Issue #70: a long path in a heading, or a long inline value in a paragraph,
+  // has no break point and pushed the page past a phone's width on its own.
+  it('lets a heading or an inline value break so the page fits a phone', async () => {
+    const html = await (await get('/docs')).text()
+    expect(html).toMatch(/section h2\s*\{[^}]*overflow-wrap:\s*anywhere/)
+    expect(html).toMatch(/section p code\s*\{[^}]*overflow-wrap:\s*anywhere/)
+  })
+
   it('says a check limit can leave a link unchecked', async () => {
     const html = await (await get('/docs')).text()
     expect(html).toContain('a platform outage or time limit, the per-person or per-platform check limit, or the limit of 20 links checked per list')
