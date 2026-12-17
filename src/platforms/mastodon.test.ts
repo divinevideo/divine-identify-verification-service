@@ -459,6 +459,29 @@ describe('MastodonVerifier on servers whose handles use another domain', () => {
     await expect(verifier.verify('example.com/@alice', ID, npub)).rejects.toBeInstanceOf(PlatformUnavailableError)
   })
 
+  // Every Mastodon request goes to a server the person chose, so the service can
+  // count days that server didn't answer (#124). The error names the server
+  // that was being asked at the time.
+  it.each([
+    ['the post on the claimed domain', 'https://example.com/api/v1/statuses/', 'example.com'],
+    ['the handle domain\'s lookup', 'https://example.com/.well-known/webfinger', 'example.com'],
+    ['the web domain\'s lookup', 'https://social.example.com/.well-known/webfinger', 'social.example.com'],
+    ['the post on the web domain', 'https://social.example.com/api/v1/statuses/', 'social.example.com'],
+  ])('names the server when %s does not answer', async (_label, prefix, server) => {
+    serve({ ...SPLIT, [prefix]: () => new Response('down', { status: 503 }) })
+    await expect(verifier.verify('example.com/@alice', ID, npub)).rejects.toMatchObject({ name: 'PlatformUnavailableError', server })
+  })
+
+  it('names the server when it cannot be reached at all', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down') }))
+    await expect(verifier.verify('example.com/@alice', ID, npub)).rejects.toMatchObject({ name: 'PlatformUnavailableError', server: 'example.com' })
+  })
+
+  it('names the server in lowercase when the claim spells it in capitals', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down') }))
+    await expect(verifier.verify('Example.COM/@alice', ID, npub)).rejects.toMatchObject({ server: 'example.com' })
+  })
+
   it('reports "couldn\'t check" when a lookup cannot reach the server', async () => {
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.startsWith('https://example.com/api/')) return new Response('not found', { status: 404 })

@@ -5,6 +5,7 @@ import {
   discardBody,
   fetchFromPlatform,
   MAX_RESPONSE_BYTES,
+  onPersonsServer,
   PLATFORM_CHECK_TIME_BUDGET_MS,
   PLATFORM_REQUEST_TIMEOUT_MS,
   PlatformUnavailableError,
@@ -217,5 +218,27 @@ describe('throwIfUnanswered', () => {
     const { response, source } = bigBody(1024 * 1024)
     throwIfUnanswered(response, 'Example')
     expect(source.cancelled).toBe(false)
+  })
+})
+
+describe('onPersonsServer', () => {
+  it('names the server on an unanswered request from the work', async () => {
+    await expect(onPersonsServer('social.example', async () => { throw new PlatformUnavailableError('Mastodon answered 503') }))
+      .rejects.toMatchObject({ name: 'PlatformUnavailableError', message: 'Mastodon answered 503', server: 'social.example' })
+  })
+
+  it('keeps the server an inner step already named', async () => {
+    await expect(onPersonsServer('outer.example', () => onPersonsServer('inner.example', async () => {
+      throw new PlatformUnavailableError('Mastodon answered 503')
+    }))).rejects.toMatchObject({ server: 'inner.example' })
+  })
+
+  it('passes other errors through unchanged', async () => {
+    const bug = new TypeError('a bug')
+    await expect(onPersonsServer('social.example', async () => { throw bug })).rejects.toBe(bug)
+  })
+
+  it('returns what the work returns', async () => {
+    expect(await onPersonsServer('social.example', async () => 42)).toBe(42)
   })
 })

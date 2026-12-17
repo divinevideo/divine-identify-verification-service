@@ -4,9 +4,41 @@ import type { VerificationCode } from '../types'
 /** Codes a verifier may return. `temporarily_unavailable` is set only by the service. */
 export type VerdictCode = Exclude<VerificationCode, 'temporarily_unavailable'>
 
-/** The platform didn't answer the question, so there's no verdict on the proof. */
+/**
+ * The platform didn't answer the question, so there's no verdict on the proof.
+ * `server` is set only when what didn't answer is a server the person chose
+ * (their Mastodon server), never a service the whole platform shares: the
+ * verify service counts the days such a server didn't answer, and a claim
+ * fails once there are enough of them (#124). Unset, an outage never counts.
+ */
 export class PlatformUnavailableError extends Error {
   name = 'PlatformUnavailableError'
+
+  constructor(message: string, readonly server?: string) {
+    super(message)
+  }
+}
+
+/**
+ * Runs `work`, which asks `host`, a server the person chose, and names that
+ * server on a PlatformUnavailableError it throws. A server an inner step
+ * already named is kept, since that step knows which host it asked.
+ *
+ * A request that fails on Divine's own side (a Workers subrequest limit, a
+ * network fault at Cloudflare) looks the same here, so it also counts as the
+ * person's server not answering. That is acceptable because a claim fails
+ * only after 7 different days of it, which a fault on our side is unlikely
+ * to last.
+ */
+export async function onPersonsServer<T>(host: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (err) {
+    if (err instanceof PlatformUnavailableError && err.server === undefined) {
+      throw new PlatformUnavailableError(err.message, host)
+    }
+    throw err
+  }
 }
 
 /**
