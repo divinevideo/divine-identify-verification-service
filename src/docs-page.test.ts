@@ -100,6 +100,19 @@ describe('GET /docs', () => {
     expect(html).toContain('Channel ID (<code>UC</code> followed by 22 characters) or handle (<code>@user</code>, or without the <code>@</code>, which is added). <code>c/</code> and <code>user/</code> links aren\'t accepted.')
   })
 
+  // Issue #70: on a 390px phone the wider tables pushed the page to about 642px,
+  // so the whole page scrolled sideways. Each table sits in its own scroll box.
+  it('puts every table in a horizontal scroll box so the page fits a phone', async () => {
+    for (const env of [{}, { CONFIRMATION_GATE: 'on', YOUTUBE_API_KEY: 'synthetic-key' }]) {
+      const html = await (await get('/docs', env)).text()
+      expect(html).toMatch(/\.table-scroll\s*\{[^}]*overflow-x:\s*auto/)
+      const tables = html.match(/<table[\s>]/g) ?? []
+      expect(tables.length).toBeGreaterThan(0)
+      const wrapped = html.match(/<div class="table-scroll">\s*<table[\s>][\s\S]*?<\/table>\s*<\/div>/g) ?? []
+      expect(wrapped.length).toBe(tables.length)
+    }
+  })
+
   it('says a check limit can leave a link unchecked', async () => {
     const html = await (await get('/docs')).text()
     expect(html).toContain('a platform outage or time limit, the per-person or per-platform check limit, or the limit of 20 links checked per list')
