@@ -718,13 +718,11 @@ function esc(s: string): string {
 export function renderVerifyHtml(result: VerifyResult, platform: string, identity: string, proof: string, pubkey: string, npub: string, requestUrl: string, apiOrigin: string, cspNonce: string): string {
   const verified = result.verified
   const platformLabel = PLATFORM_LABELS[platform] || platform
-  const statusText = verified ? 'Verified' : 'Not Verified'
   const checkedAt = result.checked_at ? new Date(result.checked_at * 1000).toUTCString() : 'N/A'
   // A verified share link reports its post number, and a Mastodon account found
   // on its server's web domain reports that account; link the post by those,
   // since proofUrl can't build a working link from what was claimed.
   const proofLink = proofUrl(platform, result.canonical_identity || identity, result.canonical_proof || proof)
-  const profileUrl = `https://divine.video/profile/${npub}`
   const ogTitle = verified
     ? `${identity} is verified on ${platformLabel}`
     : `${identity} on ${platformLabel} — verification failed`
