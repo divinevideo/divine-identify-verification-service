@@ -28,6 +28,12 @@ describe('GET /docs', () => {
     expect(html).toContain('proof-post')
   })
 
+  it('tells link callers how to send a slash inside an account or proof', async () => {
+    const html = await (await get('/docs')).text()
+    const section = html.slice(html.indexOf('<section id="get-verify">'), html.indexOf('<section id="verified-api">'))
+    expect(section).toContain('<code>%2F</code>')
+  })
+
   it('carries the moved API sections', async () => {
     const html = await (await get('/docs')).text()
     for (const id of [...MOVED_IDS, 'verified-api']) expect(html).toContain(`<section id="${id}">`)
