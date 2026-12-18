@@ -93,9 +93,12 @@ async function verify(env: Bindings, platform: string, claim: { identity: string
   return response.json() as Promise<Record<string, unknown>>
 }
 
+// How long the claim's result is remembered. A Mastodon claim the server didn't
+// answer also saves its unanswered days (#124), which isn't the result.
 function rememberedFor(kv: { put: ReturnType<typeof vi.fn> }) {
-  expect(kv.put).toHaveBeenCalledTimes(1)
-  return (kv.put.mock.calls[0][2] as { expirationTtl: number }).expirationTtl
+  const results = kv.put.mock.calls.filter(([key]) => !String(key).startsWith('unanswered|'))
+  expect(results).toHaveLength(1)
+  return (results[0][2] as { expirationTtl: number }).expirationTtl
 }
 
 // Starts a check, waits until its first request is out, lets the limit pass, and returns the answer.

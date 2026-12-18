@@ -4,9 +4,56 @@ import type { VerificationCode } from '../types'
 /** Codes a verifier may return. `temporarily_unavailable` is set only by the service. */
 export type VerdictCode = Exclude<VerificationCode, 'temporarily_unavailable'>
 
-/** The platform didn't answer the question, so there's no verdict on the proof. */
+/**
+ * The platform didn't answer the question, so there's no verdict on the proof.
+ * `server` is set only when what didn't answer is a server the person chose
+ * (their Mastodon server), never a service the whole platform shares: the
+ * verify service counts the days such a server didn't answer, and a claim
+ * fails once there are enough of them (#124). Unset, an outage never counts.
+ * `timedOut` marks a request, or the reading of its answer, that ran out of
+ * time or was aborted. A timeout can come from Divine's side as well as the
+ * server's (requests in one batch wait on one another), so it is never
+ * counted against the person's server.
+ */
 export class PlatformUnavailableError extends Error {
   name = 'PlatformUnavailableError'
+  readonly server?: string
+  readonly timedOut: boolean
+
+  constructor(message: string, { server, timedOut = false }: { server?: string; timedOut?: boolean } = {}) {
+    super(message)
+    this.server = server
+    this.timedOut = timedOut
+  }
+}
+
+// How a request's time limit (AbortSignal.timeout) surfaces, on the request or
+// on reading its answer; some runtimes report it as an abort.
+function isTimeout(err: unknown): boolean {
+  return err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+}
+
+/**
+ * Runs `work`, which asks `host`, a server the person chose, and names that
+ * server on a PlatformUnavailableError it throws. A server an inner step
+ * already named is kept, since that step knows which host it asked.
+ *
+ * Only failures the server itself causes are named: an unanswered status
+ * from it, or a request that fails outright (it can't be found or won't take
+ * the connection). A timeout is left unnamed, since it can come from Divine's
+ * side. A request that fails outright on Divine's side, such as a Workers
+ * subrequest limit, still looks like the server's failure; that is acceptable
+ * because a claim fails only after 7 different days of it.
+ */
+export async function onPersonsServer<T>(host: string, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (err) {
+    if (err instanceof PlatformUnavailableError && err.server === undefined && !err.timedOut) {
+      throw new PlatformUnavailableError(err.message, { server: host })
+    }
+    throw err
+  }
 }
 
 /**
@@ -65,7 +112,7 @@ export async function fetchFromPlatform(
   } catch (err) {
     // Only the error's name: its message could carry the request URL, and some
     // platforms (YouTube) take an API key in the query string.
-    throw new PlatformUnavailableError(`${label} couldn't be reached (${err instanceof Error ? err.name : 'unknown'})`)
+    throw new PlatformUnavailableError(`${label} couldn't be reached (${err instanceof Error ? err.name : 'unknown'})`, { timedOut: isTimeout(err) })
   }
 }
 
@@ -133,7 +180,9 @@ export async function readText(response: Response, label: string): Promise<{ tex
       text += decoder.decode(value, { stream: true })
     }
   } catch (err) {
-    throw new PlatformUnavailableError(`${label} stopped answering (${err instanceof Error ? err.name : 'unknown'})`)
+    // The request's time limit also covers reading its answer, so a slow
+    // answer is a timeout too.
+    throw new PlatformUnavailableError(`${label} stopped answering (${err instanceof Error ? err.name : 'unknown'})`, { timedOut: isTimeout(err) })
   }
 }
 
