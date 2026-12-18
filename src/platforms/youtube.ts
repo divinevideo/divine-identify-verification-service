@@ -14,6 +14,25 @@ interface YouTubeVideoResponse {
   items?: YouTubeVideoSnippet[]
 }
 
+// The 403 reasons YouTube's API error reference gives for a used-up allowance,
+// for the day (quotaExceeded) or for the moment (rateLimitExceeded). They say
+// nothing about the proof, so the check couldn't be done (#108). A missing or
+// private video is a 200 with no items, so any other 403 (an API key problem,
+// for one) stays a refusal. Taken from the reference; not yet seen in a live answer.
+const ALLOWANCE_REASONS = new Set(['quotaExceeded', 'rateLimitExceeded'])
+
+/** The allowance reason a 403 from Google's API gives, if it gives one. */
+async function allowanceReason(response: Response, label: string): Promise<string | undefined> {
+  const body = await readJson<{ error?: { errors?: unknown } }>(response, label)
+  const errors = body?.error?.errors
+  if (!Array.isArray(errors)) return undefined
+  for (const entry of errors) {
+    const reason = (entry as { reason?: unknown } | null)?.reason
+    if (typeof reason === 'string' && ALLOWANCE_REASONS.has(reason)) return reason
+  }
+  return undefined
+}
+
 export class YouTubeVerifier implements PlatformVerifier {
   readonly name = 'youtube'
   readonly label = 'YouTube'
@@ -51,6 +70,11 @@ export class YouTubeVerifier implements PlatformVerifier {
     })
 
     throwIfUnanswered(response, this.label)
+    if (response.status === 403) {
+      // The reason is one of ALLOWANCE_REASONS, never Google's free text, so the message stays fixed.
+      const reason = await allowanceReason(response, this.label)
+      if (reason) throw new PlatformUnavailableError(`${this.label} answered 403 (${reason})`)
+    }
     if (!response.ok) {
       return { verified: false, error: `YouTube API error: ${response.status}` }
     }

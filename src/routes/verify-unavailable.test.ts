@@ -131,6 +131,32 @@ describe('a platform that does not answer', () => {
     })
   })
 
+  // #108: the handle lookup already answers this for the same 403 (youtube.test.ts, "a quota 403").
+  it('YouTube: a video check refused for a used-up daily allowance is "couldn\'t check right now"', async () => {
+    const { env, kv } = createEnv()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ error: { code: 403, errors: [{ domain: 'youtube.quota', reason: 'quotaExceeded' }] } }),
+      { status: 403 },
+    )))
+    const body = await verify(env, 'youtube', CLAIMS.youtube)
+    expect(body).toMatchObject({ verified: false, code: 'temporarily_unavailable', cached: false })
+    expect(body.error).toMatch(/couldn't be checked right now/)
+    expect(rememberedFor(kv)).toBe(UNAVAILABLE_TTL)
+  })
+
+  it('YouTube: a video check refused for another reason is still a rejection', async () => {
+    const { env, kv } = createEnv()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(
+      JSON.stringify({ error: { code: 403, errors: [{ domain: 'youtube.video', reason: 'forbidden' }] } }),
+      { status: 403 },
+    )))
+    const body = await verify(env, 'youtube', CLAIMS.youtube)
+    expect(body.verified).toBe(false)
+    expect(body.code).not.toBe('temporarily_unavailable')
+    expect(rememberedFor(kv)).toBe(FAILED_TTL)
+  })
+
   it('Bluesky: a post lookup that can\'t be reached is "couldn\'t check right now"', async () => {
     const { env, kv } = createEnv()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
