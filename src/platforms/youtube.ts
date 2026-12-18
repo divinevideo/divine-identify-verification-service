@@ -14,12 +14,18 @@ interface YouTubeVideoResponse {
   items?: YouTubeVideoSnippet[]
 }
 
-// The 403 reasons YouTube's API error reference gives for a used-up allowance,
-// for the day (quotaExceeded) or for the moment (rateLimitExceeded). They say
-// nothing about the proof, so the check couldn't be done (#108). A missing or
-// private video is a 200 with no items, so any other 403 (an API key problem,
-// for one) stays a refusal. Taken from the reference; not yet seen in a live answer.
-const ALLOWANCE_REASONS = new Set(['quotaExceeded', 'rateLimitExceeded'])
+// The 403 reasons Google's core API error reference (youtube/v3/docs/core_errors)
+// gives for a used-up quota, rate or usage limit. They say nothing about the
+// proof, so the check couldn't be done (#108). A missing or private video is a
+// 200 with no items, so any other 403 (an API key problem, for one) stays a
+// refusal. Taken from the reference; not yet seen in a live answer.
+const ALLOWANCE_REASONS = new Set([
+  'quotaExceeded', 'rateLimitExceeded', 'rateLimitExceededUnreg',
+  'dailyLimitExceeded', 'dailyLimitExceededUnreg',
+  'userRateLimitExceeded', 'userRateLimitExceededUnreg',
+  'limitExceeded', 'servingLimitExceeded', 'concurrentLimitExceeded',
+  'variableTermLimitExceeded', 'variableTermExpiredDailyExceeded',
+])
 
 /** The allowance reason a 403 from Google's API gives, if it gives one. */
 async function allowanceReason(response: Response, label: string): Promise<string | undefined> {

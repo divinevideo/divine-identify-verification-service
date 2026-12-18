@@ -104,7 +104,13 @@ describe('YouTubeVerifier', () => {
     JSON.stringify({ error: { code: 403, message: 'synthetic', errors: [{ domain: 'synthetic', reason, message: 'synthetic' }] } })
 
   // #108: a 403 about the API key's allowance says nothing about the proof.
-  it.each(['quotaExceeded', 'rateLimitExceeded'])(
+  it.each([
+    'quotaExceeded', 'rateLimitExceeded', 'rateLimitExceededUnreg',
+    'dailyLimitExceeded', 'dailyLimitExceededUnreg',
+    'userRateLimitExceeded', 'userRateLimitExceededUnreg',
+    'limitExceeded', 'servingLimitExceeded', 'concurrentLimitExceeded',
+    'variableTermLimitExceeded', 'variableTermExpiredDailyExceeded',
+  ])(
     "reports a 403 for a used-up allowance as couldn't check: %s",
     async (reason) => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(googleError(reason), { status: 403 })))
