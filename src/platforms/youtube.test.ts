@@ -100,8 +100,8 @@ describe('YouTubeVerifier', () => {
   })
 
   // The shape Google's APIs answer an error with: error.errors[].reason.
-  const googleError = (reason: string) =>
-    JSON.stringify({ error: { code: 403, message: 'synthetic', errors: [{ domain: 'synthetic', reason, message: 'synthetic' }] } })
+  const googleError = (reason: string, message = 'synthetic') =>
+    JSON.stringify({ error: { code: 403, message, errors: [{ domain: 'synthetic', reason, message }] } })
 
   // #108: a 403 about the API key's allowance says nothing about the proof.
   it.each([
@@ -120,7 +120,8 @@ describe('YouTubeVerifier', () => {
   )
 
   it("doesn't put the API key in the error for a used-up allowance", async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(googleError('quotaExceeded'), { status: 403 })))
+    const body = googleError('quotaExceeded', `Request using key ${apiKey} exceeded quota`)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 403 })))
 
     const err = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub).catch(e => e as Error)
     expect(err).toBeInstanceOf(PlatformUnavailableError)
