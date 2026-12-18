@@ -119,6 +119,15 @@ describe('YouTubeVerifier', () => {
     },
   )
 
+  it('reports a quota reason anywhere in the error list as temporarily unavailable', async () => {
+    const body = {
+      error: { code: 403, errors: [{ reason: 'forbidden' }, { reason: 'quotaExceeded' }] },
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body, { status: 403 })))
+
+    await expect(verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)).rejects.toBeInstanceOf(PlatformUnavailableError)
+  })
+
   it("doesn't put the API key in the error for a used-up allowance", async () => {
     const body = googleError('quotaExceeded', `Request using key ${apiKey} exceeded quota`)
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 403 })))
