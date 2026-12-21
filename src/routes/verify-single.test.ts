@@ -150,6 +150,42 @@ describe('GET /verify/:platform/*', () => {
   })
 })
 
+// Issue #64: where the link path splits the account from the proof. Each case
+// seeds the cache under the claim the link should mean, so a wrong split shows
+// up as a missed cache entry (and a different identity) without any fetch.
+describe('GET /verify/:platform/* with a slash in the account or proof', () => {
+  const YOUTUBE_CHANNEL = 'UC' + 'a'.repeat(22)
+  it.each([
+    ['a raw slash in a Telegram post', 'telegram', 'synthetic/channel/123', 'synthetic', 'channel/123'],
+    ['a %2F in a Telegram post', 'telegram', 'synthetic/channel%2F123', 'synthetic', 'channel/123'],
+    ['a raw Discord message link', 'discord', 'synthetic/https://discord.com/channels/1/2/3', 'synthetic', 'https://discord.com/channels/1/2/3'],
+    ['an encoded Discord message link', 'discord', 'synthetic/https%3A%2F%2Fdiscord.com%2Fchannels%2F1%2F2%2F3', 'synthetic', 'https://discord.com/channels/1/2/3'],
+    ['a raw at:// Bluesky post', 'bluesky', 'synthetic.bsky.social/at://synthetic.bsky.social/app.bsky.feed.post/3kabc', 'synthetic.bsky.social', '3kabc'],
+    ['a raw slash in a Mastodon account', 'mastodon', 'social.example/@synthetic/123', 'social.example/@synthetic', '123'],
+    ['a raw YouTube channel link as the account', 'youtube', `https://www.youtube.com/channel/${YOUTUBE_CHANNEL}/abcdefghijk`, YOUTUBE_CHANNEL, 'abcdefghijk'],
+  ])('reads %s', async (_label, platform, rest, identity, proof) => {
+    const { env, store } = createEnv()
+    store.set(cacheKey(platform, identity, proof, PUBKEY), JSON.stringify({ verified: true, checked_at: 1_700_000_000, type: 'verified' }))
+    const response = await worker.fetch(new Request(`https://example.com/verify/${platform}/${rest}?pubkey=${PUBKEY}&format=json`), env)
+    expect(response.status).toBe(200)
+    expect(await response.json()).toMatchObject({ verified: true, cached: true })
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  // Splitting at the first slash must not turn a trailing slash into part of
+  // the proof: the link still names no proof, as it did before. (A proofless
+  // Bluesky sign-in claim, which does end in a slash, is pinned above.)
+  it.each(['github/synthetic/abc/', 'telegram/synthetic/channel/123/', 'mastodon/social.example/@synthetic/123/'])(
+    'refuses a link that ends in a slash (%s)',
+    async (rest) => {
+      const { env } = createEnv()
+      const response = await worker.fetch(new Request(`https://example.com/verify/${rest}?pubkey=${PUBKEY}&format=json`), env)
+      expect(response.status).toBe(400)
+      expect(fetch).not.toHaveBeenCalled()
+    },
+  )
+})
+
 describe('a Bluesky proof that is only whitespace', () => {
   it.each(['  ', '\t'])('is the same claim as no proof at all (%j)', async (blank) => {
     const { env, store } = createEnv()

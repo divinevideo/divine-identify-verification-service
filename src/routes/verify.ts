@@ -591,8 +591,16 @@ verify.post('/single', async (c) => {
   return c.json(result)
 })
 
+// Platforms whose account can hold a slash: a Mastodon account always does
+// (instance/@user), and a YouTube account can be sent as a channel link. For
+// these the proof is what follows the last slash. No other platform's account
+// can hold one, while its proof often does (a Telegram channel/post, a Discord
+// message link), so there the account ends at the first slash. A slash in the
+// other part can be sent as %2F, which the path keeps encoded until it is split.
+const ACCOUNT_MAY_HOLD_SLASH: ReadonlySet<string> = new Set<Platform>(['mastodon', 'youtube'])
+
 // GET /verify/:platform/* — single claim verification
-// Wildcard handles Mastodon identity slashes: /verify/mastodon/mastodon.social/@user/123456?pubkey=hex
+// Wildcard handles slashes in the account or proof: /verify/mastodon/mastodon.social/@user/123456?pubkey=hex
 verify.get('/:platform/*', async (c) => {
   const clientIp = c.req.header('cf-connecting-ip') || 'unknown'
 
@@ -612,16 +620,19 @@ verify.get('/:platform/*', async (c) => {
     return c.json({ error: 'Invalid path' }, 400)
   }
   const wildcardPath = c.req.path.slice(prefixIdx + prefix.length)
-  const lastSlash = wildcardPath.lastIndexOf('/')
-  if (lastSlash === -1) {
+  // A trailing slash still means no proof (a proofless sign-in claim), as it
+  // always has, so it splits at the last slash on every platform.
+  const lastSlashSplit = ACCOUNT_MAY_HOLD_SLASH.has(platform) || wildcardPath.endsWith('/')
+  const split = lastSlashSplit ? wildcardPath.lastIndexOf('/') : wildcardPath.indexOf('/')
+  if (split === -1) {
     return c.json({ error: 'Invalid path: expected /verify/:platform/:identity/:proof' }, 400)
   }
 
   let identity: string
   let proof: string
   try {
-    identity = decodeURIComponent(wildcardPath.slice(0, lastSlash))
-    proof = decodeURIComponent(wildcardPath.slice(lastSlash + 1))
+    identity = decodeURIComponent(wildcardPath.slice(0, split))
+    proof = decodeURIComponent(wildcardPath.slice(split + 1))
   } catch {
     return c.json({ error: 'Invalid path encoding' }, 400)
   }
