@@ -525,10 +525,9 @@ describe('the verifier\'s own rate limits', () => {
     platformUnreachable()
     const body = await verify(env, 'twitter', CLAIMS.twitter)
     expect(body).toMatchObject({ verified: false, code: 'temporarily_unavailable', cached: false })
-    // TODO(#115): Divine apps built before divine-mobile#9999 recognise a
-    // rate-limited answer by this prefix and keep the person's known-good
-    // badges; newer builds read `code`. Remove with the text only once those
-    // older versions are no longer in use.
+    // Divine app builds before 1.0.24 (divine-mobile#9999) recognise a
+    // rate-limited answer by this prefix, not by `code`, and keep the person's
+    // known-good badges, so the prefix stays.
     expect(body.error).toMatch(/^Rate limit exceeded/)
     expect(fetch).not.toHaveBeenCalled()
   })

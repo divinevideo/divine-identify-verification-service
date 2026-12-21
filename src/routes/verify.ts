@@ -294,11 +294,10 @@ function refusedAnswer(check: PendingCheck, refusal: CheckRefusal): VerifyResult
     platform: claim.platform,
     identity: claim.identity,
     verified: false,
-    // TODO(#115): Divine apps built before divine-mobile#9999 recognise rate
-    // limiting by the "Rate limit exceeded" prefix every one of these texts
-    // starts with; newer builds read `code`. Keep that prefix, and the pubkey
-    // and per-platform texts as they are, until those older versions are no
-    // longer in use.
+    // Every one of these texts starts with "Rate limit exceeded" on purpose.
+    // Divine app builds before 1.0.24 (divine-mobile#9999) recognise rate
+    // limiting by that prefix, not by `code: temporarily_unavailable`, so the
+    // prefix and the pubkey and per-platform texts stay as they are.
     error: refusal.unreadable
       ? 'Rate limit exceeded: the limits could not be checked right now'
       : refusal.counter === 'address'
