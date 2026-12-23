@@ -1,4 +1,4 @@
-import { discardBody, fetchFromPlatform, readJson, throwIfUnanswered, type PlatformVerifier } from './base'
+import { discardBody, fetchFromPlatform, onPersonsServer, readJson, throwIfUnanswered, type PlatformVerifier } from './base'
 import { isPrivateHostname, isSafeUrl } from '../utils/validation'
 import { fetchPublic } from '../utils/safe-fetch'
 
@@ -67,7 +67,7 @@ export class MastodonVerifier implements PlatformVerifier {
     }
 
     const direct = await this.fetchStatus(instance, proof)
-    if (direct.status !== 404) return this.checkStatus(direct, user, npub)
+    if (direct.status !== 404) return this.checkStatus(instance, direct, user, npub)
     await discardBody(direct)
 
     // Some servers use one domain in handles and another for their website and
@@ -75,19 +75,25 @@ export class MastodonVerifier implements PlatformVerifier {
     // and look for the post there.
     const webHost = await this.resolveWebDomain(instance, user)
     if (!webHost) return { verified: false, error: 'Mastodon status not found' }
-    const result = await this.checkStatus(await this.fetchStatus(webHost, proof), user, npub)
+    const result = await this.checkStatus(webHost, await this.fetchStatus(webHost, proof), user, npub)
     return result.verified ? { ...result, canonicalIdentity: `${webHost}/@${user}` } : result
   }
 
   // The host comes from the claim or from a lookup, so redirects are checked as
-  // fetchPublic does.
+  // fetchPublic does. Every host here is the person's own server, so each
+  // request names the host it asks if it goes unanswered.
   private fetchStatus(host: string, proof: string): Promise<Response> {
-    return fetchFromPlatform(this.label, `https://${host}/api/v1/statuses/${encodeURIComponent(proof)}`, {
+    return onPersonsServer(host.toLowerCase(), () => fetchFromPlatform(this.label, `https://${host}/api/v1/statuses/${encodeURIComponent(proof)}`, {
       headers: { ...HEADERS, Accept: 'application/json' },
-    }, fetchPublic)
+    }, fetchPublic))
   }
 
-  private async checkStatus(response: Response, user: string, npub: string): Promise<{ verified: boolean; error?: string }> {
+  // Reading the answer can go unanswered too, so it names the host as well.
+  private checkStatus(host: string, response: Response, user: string, npub: string): Promise<{ verified: boolean; error?: string }> {
+    return onPersonsServer(host.toLowerCase(), () => this.readStatus(response, user, npub))
+  }
+
+  private async readStatus(response: Response, user: string, npub: string): Promise<{ verified: boolean; error?: string }> {
     if (response.status === 404) {
       return { verified: false, error: 'Mastodon status not found' }
     }
@@ -136,7 +142,11 @@ export class MastodonVerifier implements PlatformVerifier {
    * lookup as fetchPublic allows. The web domain's confirmation must come from
    * the web domain itself, so that lookup follows no redirects.
    */
-  private async lookUpActor(host: string, account: string, { followRedirects }: { followRedirects: boolean }): Promise<URL | null> {
+  private lookUpActor(host: string, account: string, options: { followRedirects: boolean }): Promise<URL | null> {
+    return onPersonsServer(host.toLowerCase(), () => this.askForActor(host, account, options))
+  }
+
+  private async askForActor(host: string, account: string, { followRedirects }: { followRedirects: boolean }): Promise<URL | null> {
     const url = `https://${host}/.well-known/webfinger?resource=${encodeURIComponent(`acct:${account}`)}`
     const init: RequestInit = { headers: { ...HEADERS, Accept: 'application/jrd+json, application/json' } }
     const response = followRedirects

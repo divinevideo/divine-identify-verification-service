@@ -11,6 +11,7 @@ import { confirmationAccess, type ConfirmationAccess } from '../oauth/confirmati
 import { getCountedSignIn } from '../oauth/signin-records'
 import { blueskySignInAccount, signInAccountStillMatches } from '../oauth/signin-account'
 import { tidyClaim } from '../utils/tidy-claim'
+import { clearUnansweredDays, unansweredDay, UNANSWERED_DAYS_TO_FAIL } from '../utils/unanswered-days'
 import { setPagePolicy } from '../content-security-policy'
 
 const verify = new Hono<{ Bindings: Bindings }>()
@@ -58,6 +59,37 @@ async function rememberResult(env: Bindings, key: string, platform: string, entr
     await putCached(env.CACHE_KV, key, entry)
   } catch (err) {
     console.error(`Saving the ${platform} result failed:`, err)
+  }
+}
+
+// Platforms whose claims live on a server the person chose, where a server gone
+// for good would otherwise read as an outage forever (#124). Their verifiers
+// name that server on a PlatformUnavailableError; the days it didn't answer are
+// counted per claim, and any answered check clears the count. Bluesky (an
+// account's own server or did:web host) waits on open questions in
+// docs/superpowers/plans/2026-12-17-unanswered-days.md.
+// TODO(#124): add 'bluesky' (and NIP-05 after #109) once the plan's open questions are decided.
+const COUNTS_UNANSWERED_DAYS: ReadonlySet<Platform> = new Set<Platform>(['mastodon'])
+
+// Adds today to the claim's unanswered days and returns the count. The record
+// is a side effect: if it can't be read or saved, the count is unknown and the
+// claim stays "couldn't check right now", so a storage problem never fails it.
+async function countUnansweredDay(env: Bindings, key: string, platform: string, now: number): Promise<number> {
+  try {
+    return await unansweredDay(env.CACHE_KV, key, now)
+  } catch (err) {
+    console.error(`Counting the ${platform} claim's unanswered days failed:`, err)
+    return 0
+  }
+}
+
+// An answered check clears the count. Failing to clear it is logged and the
+// person still gets the answer; the record expires on its own.
+async function forgetUnansweredDays(env: Bindings, key: string, platform: string): Promise<void> {
+  try {
+    await clearUnansweredDays(env.CACHE_KV, key)
+  } catch (err) {
+    console.error(`Clearing the ${platform} claim's unanswered days failed:`, err)
   }
 }
 
@@ -339,22 +371,38 @@ async function checkPlatform(check: PendingCheck, env: Bindings): Promise<Verify
     // A throw means the check didn't complete. Usually the platform didn't
     // answer or couldn't be reached (PlatformUnavailableError); that isn't a
     // verdict on the proof, so it's remembered briefly and reported as "try
-    // again". Anything else might be a bug here, so it's logged in full, with
+    // again", unless the person's own server has gone unanswered too long
+    // (below). Anything else might be a bug here, so it's logged in full, with
     // its stack.
     if (err instanceof PlatformUnavailableError) {
       console.warn(`${normalizedClaim.platform} couldn't be checked:`, err.message)
     } else {
       console.error(`${normalizedClaim.platform} check failed:`, err)
     }
-    const error = `${verifier.label} couldn't be checked right now. Try again in a few minutes.`
-    const code = 'temporarily_unavailable'
+
+    // Only a server the person chose counts towards failing the claim. A
+    // shared service that didn't answer, or the batch running out of time,
+    // carries no server, so a whole platform's outage never counts.
+    const server = err instanceof PlatformUnavailableError && COUNTS_UNANSWERED_DAYS.has(normalizedClaim.platform)
+      ? err.server
+      : undefined
+    // On the last of those days the claim gets a plain rejection, which apps
+    // treat as final; the next answered check clears the count and verifies
+    // the claim again if the proof is still there.
+    const failed = !!server && await countUnansweredDay(env, key, normalizedClaim.platform, now) >= UNANSWERED_DAYS_TO_FAIL
+    const error = failed
+      ? `${verifier.label} server ${server} hasn't answered on ${UNANSWERED_DAYS_TO_FAIL} different days, so this can't be verified.`
+      : server
+        ? `${verifier.label} server ${server} couldn't be checked right now. Try again in a few minutes.`
+        : `${verifier.label} couldn't be checked right now. Try again in a few minutes.`
+    const code = failed ? undefined : 'temporarily_unavailable'
 
     const cacheResult: CachedResult = {
       verified: false,
       error,
-      code,
+      ...(code ? { code } : {}),
       checked_at: now,
-      type: 'platform_error',
+      type: failed ? 'failed' : 'platform_error',
     }
     await rememberResult(env, key, normalizedClaim.platform, cacheResult)
 
@@ -367,7 +415,7 @@ async function checkPlatform(check: PendingCheck, env: Bindings): Promise<Verify
       identity: normalizedClaim.identity,
       verified: false,
       error,
-      code,
+      ...(code ? { code } : {}),
       checked_at: now,
       cached: false,
     }
@@ -386,7 +434,10 @@ async function checkPlatform(check: PendingCheck, env: Bindings): Promise<Verify
     checked_at: now,
     type: result.verified ? 'verified' : 'failed',
   }
-  await rememberResult(env, key, normalizedClaim.platform, cacheResult)
+  await Promise.all([
+    rememberResult(env, key, normalizedClaim.platform, cacheResult),
+    COUNTS_UNANSWERED_DAYS.has(normalizedClaim.platform) ? forgetUnansweredDays(env, key, normalizedClaim.platform) : undefined,
+  ])
 
   if (movedTo && !result.verified) return accountChangedAnswer(normalizedClaim, now, 'moved')
 
