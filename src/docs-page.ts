@@ -117,6 +117,7 @@ ${PAGE_STYLES}
 
     <section id="platforms-api">
       <h2>Supported Platforms</h2>
+      <div class="table-scroll">
       <table>
         <tr><th>Platform</th><th>Identity Format</th><th>Proof Format</th><th>OAuth</th></tr>
         <tr>
@@ -158,6 +159,7 @@ ${PAGE_STYLES}
         ${ytTableRow}
         ${ttTableRow}
       </table>
+      </div>
     </section>
 
     <section id="single-verify">
@@ -175,6 +177,7 @@ Content-Type: application/json
   "pubkey": "7e7e9c42a91bfef19fa929e5fda1b72e0ebc1a4c1141673e2794234d86addf4e"
 }</pre>
 
+      <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Type</th><th>Description</th></tr>
         <tr><td><code>platform</code></td><td>string</td><td>One of: <code>github</code>, <code>twitter</code>, <code>bluesky</code>, <code>mastodon</code>, <code>telegram</code>, <code>discord</code>${extraPlatformCodes}</td></tr>
@@ -182,6 +185,7 @@ Content-Type: application/json
         <tr><td><code>proof</code></td><td>string</td><td>ID of the proof post</td></tr>
         <tr><td><code>pubkey</code></td><td>string</td><td>64-character lowercase hex Nostr public key</td></tr>
       </table>
+      </div>
 
       <h4>Response (200 OK)</h4>
       <pre>{
@@ -192,6 +196,7 @@ Content-Type: application/json
   "cached": false
 }</pre>
 
+      <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Type</th><th>Description</th></tr>
         <tr><td><code>verified</code></td><td>boolean</td><td><code>true</code> if proof post contains the npub and the author matches</td></tr>
@@ -202,6 +207,7 @@ Content-Type: application/json
         <tr><td><code>checked_at</code></td><td>number</td><td>Unix timestamp (seconds)</td></tr>
         <tr><td><code>cached</code></td><td>boolean</td><td><code>true</code> if served from cache</td></tr>
       </table>
+      </div>
     </section>
 
     <section id="batch-verify">
@@ -271,6 +277,7 @@ GET ${origin}/verify/mastodon/mastodon.social/@example/109876543210?pubkey=7e7e.
   ]
 }</pre>
 
+      <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Type</th><th>Description</th></tr>
         <tr><td><code>platform</code></td><td>string</td><td>The platform, by the old names: <code>x</code> means Twitter. Every other platform keeps its name from the table above.</td></tr>
@@ -280,6 +287,7 @@ GET ${origin}/verify/mastodon/mastodon.social/@example/109876543210?pubkey=7e7e.
         <tr><td><code>proof_url</code></td><td>string or null</td><td>A full link to the proof post. <code>null</code> when there is no post to link to, as for sign-ins and identity-link records, or when a verified proof does not contain enough information to build a post URL. verify.divine.video returned the raw proof value here, so callers that built their own link from it should use this link as is.</td></tr>
         <tr><td><code>unchecked</code></td><td>array</td><td><code>{ "platform", "identity" }</code> for links that could not be checked right now: a platform outage or time limit, the per-person or per-platform check limit, or the limit of 20 links checked per list. Treat these as unknown, not as removed.</td></tr>
       </table>
+      </div>
 
       <h3>GET /verified?platform=&amp;identity=: Who Owns an Account</h3>
       <p>Finds the person whose list links the account and whose link verifies now. It answers one owner, the most recently verified, chosen from at most 10 candidates. <code>platform</code> accepts <code>x</code> or <code>twitter</code> (any letter case) for Twitter; the answer names it <code>x</code>.</p>
@@ -300,6 +308,7 @@ GET ${origin}/verify/mastodon/mastodon.social/@example/109876543210?pubkey=7e7e.
       <h3>Errors</h3>
       <p>Every error has the same body, and the status says which kind:</p>
       <pre>{ "error": { "code": "not_found", "message": "no live verification for this platform identity" } }</pre>
+      <div class="table-scroll">
       <table>
         <tr><th>Code</th><th>Status</th><th>Meaning</th></tr>
         <tr><td><code>invalid_pubkey</code></td><td>400</td><td>The pubkey is not 64 hex characters</td></tr>
@@ -308,6 +317,7 @@ GET ${origin}/verify/mastodon/mastodon.social/@example/109876543210?pubkey=7e7e.
         <tr><td><code>rate_limited</code></td><td>429</td><td>The per-IP limit is spent; see Rate Limits below</td></tr>
         <tr><td><code>temporarily_unavailable</code></td><td>503</td><td>For <code>/verified/:pubkey</code>, Divine's relay or verifier storage could not be read; try again shortly. For the lookup, verifier storage failed while counting the request or reading records, or no owner checked out and something could not be checked, including candidates or tags left out by search and check limits; repeating the request may not change the answer.</td></tr>
       </table>
+      </div>
     </section>
 
     <section id="nip05">
@@ -385,6 +395,7 @@ Content-Type: application/json
 
     <section id="rate-limits">
       <h2>Rate Limits &amp; Caching</h2>
+      <div class="table-scroll">
       <table>
         <tr><th>Scope</th><th>Limit</th><th>Window</th></tr>
         <tr><td>Per IP</td><td>60 requests</td><td>1 minute</td></tr>
@@ -394,6 +405,7 @@ Content-Type: application/json
         <tr><td>Per platform</td><td>30 platform checks</td><td>1 minute</td></tr>
         <tr><td>Batch max</td><td>10 claims</td><td>per request</td></tr>
       </table>
+      </div>
       <p style="margin-top:0.75rem;">Verified claims are cached for 24 hours, failures for 15 minutes, and platform outages (<code>temporarily_unavailable</code>) for 5 minutes. Answers to the verifier's own rate limits aren't cached.</p>
     </section>
 
