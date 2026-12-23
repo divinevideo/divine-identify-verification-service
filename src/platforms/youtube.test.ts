@@ -99,15 +99,56 @@ describe('YouTubeVerifier', () => {
     expect(result.error).toContain('not configured')
   })
 
-  it('returns error on API failure', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
-      ok: false,
-      status: 403,
-    }))
+  // The shape Google's APIs answer an error with: error.errors[].reason.
+  const googleError = (reason: string, message = 'synthetic') =>
+    JSON.stringify({ error: { code: 403, message, errors: [{ domain: 'synthetic', reason, message }] } })
+
+  // #108: a 403 about the API key's allowance says nothing about the proof.
+  it.each([
+    'quotaExceeded', 'rateLimitExceeded', 'rateLimitExceededUnreg',
+    'dailyLimitExceeded', 'dailyLimitExceededUnreg',
+    'userRateLimitExceeded', 'userRateLimitExceededUnreg',
+    'limitExceeded', 'servingLimitExceeded', 'concurrentLimitExceeded',
+    'variableTermLimitExceeded', 'variableTermExpiredDailyExceeded',
+  ])(
+    "reports a 403 for a used-up allowance as couldn't check: %s",
+    async (reason) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(googleError(reason), { status: 403 })))
+
+      await expect(verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)).rejects.toBeInstanceOf(PlatformUnavailableError)
+    },
+  )
+
+  it('reports a quota reason anywhere in the error list as temporarily unavailable', async () => {
+    const body = {
+      error: { code: 403, errors: [{ reason: 'forbidden' }, { reason: 'quotaExceeded' }] },
+    }
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body, { status: 403 })))
+
+    await expect(verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)).rejects.toBeInstanceOf(PlatformUnavailableError)
+  })
+
+  it("doesn't put the API key in the error for a used-up allowance", async () => {
+    const body = googleError('quotaExceeded', `Request using key ${apiKey} exceeded quota`)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 403 })))
+
+    const err = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub).catch(e => e as Error)
+    expect(err).toBeInstanceOf(PlatformUnavailableError)
+    expect((err as Error).message).not.toContain(apiKey)
+  })
+
+  // Any other 403 is left as it was: a refusal, remembered like one. This used
+  // to pin every 403; since #108 it pins only those that aren't about the allowance.
+  it.each([
+    ['a forbidden video', googleError('forbidden')],
+    ['an API key problem', googleError('accessNotConfigured')],
+    ['an answer without a reason', JSON.stringify({ error: { code: 403 } })],
+    ['an unreadable answer', 'not json'],
+  ])('keeps reporting any other 403 as a YouTube API error: %s', async (_name, body) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 403 })))
 
     const result = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)
-    expect(result.verified).toBe(false)
-    expect(result.error).toContain('YouTube API error')
+    expect(result).toEqual({ verified: false, error: 'YouTube API error: 403' })
   })
 
   it('throws on fetch failure, so the service reports it as temporary', async () => {
