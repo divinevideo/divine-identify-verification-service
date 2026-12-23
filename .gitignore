@@ -4,3 +4,5 @@ dist/
 .dev.vars
 .private-journal/
 .context/
+.worktrees/
+.claude/worktrees/
