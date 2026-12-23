@@ -990,3 +990,64 @@ describe('loading nostr-tools', () => {
     expect(l.addresses).toEqual(['/vendor/nostr-tools.mjs?v=1'])
   })
 })
+
+// An empty proof stands for a sign-in link only where one can be checked
+// without a post: a platform whose sign-in this deployment offers, and
+// Bluesky, whose identity-link record is checked for any such claim (#75).
+describe('an empty proof', () => {
+  const TWITTER_ON = { TWITTER_CLIENT_ID: 'id', TWITTER_CLIENT_SECRET: 'secret', OAUTH_REDIRECT_BASE: API }
+
+  async function proofContext(env: Record<string, unknown>) {
+    const html = await (await worker.fetch(new Request(`${API}/`), env as never)).text()
+    const constant = html.match(/const BLANK_PROOF_PLATFORMS = [^;]*;/)?.[0] ?? ''
+    const source = scriptBetween(html, 'function currentProofContext()', 'function publishEventToRelay(')
+    return (platform: string, identity: string, proof: string) => {
+      const fields: Record<string, { value: string }> = {
+        'proof-platform-select': { value: platform },
+        'proof-identity-input': { value: identity },
+        'proof-proof-input': { value: proof },
+      }
+      const document = { getElementById: (id: string) => fields[id] }
+      const normalizeProofInputs = (_platform: string, i: string, p: string) => ({ identity: i, proof: p })
+      return new Function('document', 'normalizeProofInputs', `${constant}\n${source}\nreturn currentProofContext;`)(document, normalizeProofInputs)()
+    }
+  }
+
+  it.each(['github', 'mastodon', 'twitter'])('stays empty for %s, which has no sign-in here', async (platform) => {
+    const context = await proofContext({})
+    expect(context(platform, 'someone', '')).toEqual({ platform, identity: 'someone', proof: '' })
+  })
+
+  it('stays empty on a platform whose sign-in links are switched off, though its sign-in is set up', async () => {
+    const context = await proofContext({ ...TWITTER_ON, SIGNIN_LINKS_OFF: 'twitter' })
+    expect(context('twitter', 'someone', '')).toEqual({ platform: 'twitter', identity: 'someone', proof: '' })
+  })
+
+  it('stands for a sign-in on a platform whose sign-in is set up', async () => {
+    const context = await proofContext(TWITTER_ON)
+    expect(context('twitter', 'someone', '')).toEqual({ platform: 'twitter', identity: 'someone', proof: 'oauth' })
+  })
+
+  it.each([
+    ['sign-in is on', {}],
+    ['sign-in links are switched off', { SIGNIN_LINKS_OFF: 'bluesky' }],
+  ])('stands for a sign-in on Bluesky when %s, since its identity-link record is checked too', async (_label, env) => {
+    const context = await proofContext(env)
+    expect(context('bluesky', 'alice.bsky.social', '')).toEqual({ platform: 'bluesky', identity: 'alice.bsky.social', proof: 'oauth' })
+  })
+
+  it('keeps a proof that was entered', async () => {
+    const context = await proofContext({})
+    expect(context('github', 'octocat', 'gist1')).toEqual({ platform: 'github', identity: 'octocat', proof: 'gist1' })
+  })
+
+  it('publishes nothing, and asks for the proof post, when there is none', async () => {
+    const page = await loadPage()
+    const h = harness({ [DIVINE]: [event(10011, 100, [GITHUB])] })
+    h.env.currentProofContext = () => ({ platform: 'mastodon', identity: 'mastodon.social/@alice', proof: '' })
+    await page(h.env).publishIdentityTagToNostr()
+    expect(h.errors().map(([, msg]) => msg)).toContain('Enter the proof post link first.')
+    expect(h.signs()).toBe(0)
+    expect(h.published).toEqual([])
+  })
+})

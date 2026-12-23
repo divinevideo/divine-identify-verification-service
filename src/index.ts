@@ -123,6 +123,13 @@ app.get('/', (c) => {
   // up, the post form otherwise. The page script also picks the platform in
   // that card's picker (pickPlatformFromPill).
   const quickConnectValues = new Set(oauthPlatforms.map(platform => platform.value))
+  // Where an empty proof stands for a sign-in link (proof "oauth"): platforms
+  // whose sign-in is offered here, and Bluesky, whose identity-link record is
+  // checked for such a claim even while its sign-in links are off. Elsewhere
+  // there is no sign-in to make here, so a blank proof most likely means the
+  // post was left out, and Publish asks for it (#75). Typing "oauth" still
+  // republishes a sign-in made before the platform's sign-in was withdrawn.
+  const blankProofPlatforms = [...new Set([...quickConnectValues, 'bluesky'])]
   const platformPills = [
     { value: 'twitter', label: 'Twitter / X', icon: '<svg viewBox="0 0 24 24" fill="#333"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>' },
     { value: 'github', label: 'GitHub', icon: '<svg viewBox="0 0 24 24" fill="#333"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>' },
@@ -420,6 +427,8 @@ ${PAGE_STYLES}
     const NOSTR_TOOLS_URL = '${NOSTR_TOOLS_MODULE_PATH}';
     // The operator withdrew Bluesky's sign-in links, so a sign-in doesn't count.
     const BLUESKY_LINKS_OFF = ${blueskyLinksOff ? 'true' : 'false'};
+    // Platforms where an empty proof means a sign-in link (see blankProofPlatforms).
+    const BLANK_PROOF_PLATFORMS = ${JSON.stringify(blankProofPlatforms)};
     // NIP-46 traffic needs relays that accept kind 24133 events.
     const REMOTE_SIGNER_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.snort.social', 'wss://relay.primal.net'];
     let signerPubkeyHex = null;
@@ -1372,7 +1381,8 @@ ${SHARED_PAGE_SCRIPT}
       );
       document.getElementById('proof-identity-input').value = normalized.identity;
       document.getElementById('proof-proof-input').value = normalized.proof;
-      return { platform, identity: normalized.identity, proof: normalized.proof || 'oauth' };
+      const proof = normalized.proof || (BLANK_PROOF_PLATFORMS.includes(platform) ? 'oauth' : '');
+      return { platform, identity: normalized.identity, proof };
     }
 
     function publishEventToRelay(relayUrl, event) {
@@ -1442,6 +1452,9 @@ ${SHARED_PAGE_SCRIPT}
         const link = currentProofContext();
         if (!link.identity) {
           throw new Error('Enter the platform account name first.');
+        }
+        if (!link.proof) {
+          throw new Error('Enter the proof post link first.');
         }
 
         setStatus('publish-status', 'Loading identity event...', 'loading');
