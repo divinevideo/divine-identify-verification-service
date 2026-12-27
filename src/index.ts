@@ -737,7 +737,13 @@ ${SHARED_PAGE_SCRIPT}
         const hex = extractHexFromText(value);
         if (hex) return hex;
         const npub = extractNpubFromText(value);
-        if (npub) return npubToHex(npub);
+        if (npub) {
+          try {
+            return npubToHex(npub);
+          } catch {
+            // Ignore malformed npub hints and continue checking other keys.
+          }
+        }
       }
       return null;
     }
