@@ -14,7 +14,7 @@ export interface DocsPageOptions extends PlatformFlags {
 }
 
 export function renderDocsPage(opts: DocsPageOptions): string {
-  const { origin, hasYouTube, hasTikTok, twitterOAuthEnabled, blueskyLinksOff, youtubeOAuthEnabled, tiktokOAuthEnabled, tiktokLinksOff, confirmationGateOn = false } = opts
+  const { origin, hasYouTube, hasTikTok, twitterOAuthEnabled, blueskyOAuthEnabled, youtubeOAuthEnabled, tiktokOAuthEnabled, tiktokLinksOff, confirmationGateOn = false } = opts
   const oauthPlatforms = oauthPlatformsFor(opts)
   const oauthPlatformNames = oauthPlatforms.map(platform => platform.name)
   // The start example stays on Bluesky while it is offered, otherwise it shows
@@ -140,7 +140,7 @@ ${PAGE_STYLES}
           <td><code>bluesky</code></td>
           <td>Handle (e.g., <code>example.bsky.social</code>)</td>
           <td>Post rkey</td>
-          <td>${blueskyLinksOff ? 'No' : 'Yes'}</td>
+          <td>${blueskyOAuthEnabled ? 'Yes' : 'No'}</td>
         </tr>
         <tr>
           <td><code>mastodon</code></td>

@@ -10,9 +10,6 @@ async function get(path: string, env = {}): Promise<Response> {
 // A nonce differs on every response, so compare policies without it.
 const withoutNonce = (policy: string | null) => (policy ?? '').replace(/'nonce-[^']+'/g, "'nonce-X'")
 
-// The platforms the lookup always checks, as the page's claim filter lists them.
-const FILTER = "['github','twitter','mastodon','telegram','bluesky','discord'"
-
 describe('GET /lookup', () => {
   it('answers 200 HTML with the lookup form', async () => {
     const res = await get('/lookup')
@@ -49,12 +46,16 @@ describe('GET /lookup', () => {
     for (const text of ['installDivineEmbedBridge', 'KEYCAST_', 'NOSTR_TOOLS_URL']) expect(html).not.toContain(text)
   })
 
-  it('checks the always-on platforms and TikTok by default', async () => {
-    expect(await (await get('/lookup')).text()).toContain(`${FILTER},'tiktok'].includes(c.platform)`)
+  it('checks the always-on platforms and TikTok by default (omitting unconfigured Discord and YouTube)', async () => {
+    expect(await (await get('/lookup')).text()).toContain("['github','twitter','mastodon','telegram','bluesky','tiktok'].includes(c.platform)")
+  })
+
+  it('checks Discord claims when Discord is configured', async () => {
+    expect(await (await get('/lookup', { DISCORD_BOT_TOKEN: 'bot-token' })).text()).toContain("['github','twitter','mastodon','telegram','bluesky','discord','tiktok'].includes(c.platform)")
   })
 
   it('checks YouTube claims when YouTube is configured', async () => {
-    expect(await (await get('/lookup', { YOUTUBE_API_KEY: 'k' })).text()).toContain(`${FILTER},'youtube','tiktok'].includes(c.platform)`)
+    expect(await (await get('/lookup', { YOUTUBE_API_KEY: 'k' })).text()).toContain("['github','twitter','mastodon','telegram','bluesky','youtube','tiktok'].includes(c.platform)")
   })
 
   it('is the same page with or without the TikTok review cookie', async () => {
