@@ -244,6 +244,37 @@ describe('MastodonVerifier failure answers', () => {
       .toEqual({ verified: false, error: 'npub not found in Mastodon status content' })
   })
 
+  // An answer that is not shaped like a Mastodon status is a rejection of this
+  // proof, not an outage: it must return a result, never throw.
+  describe('an answer that is not shaped like a status', () => {
+    const badAuthorAnswers: Array<[string, unknown]> = [
+      ['is null', null],
+      ['is an empty list', []],
+      ['is an empty object', {}],
+      ['is text', 'x'],
+      ['is a number', 5],
+      ['has a null account', { account: null, content: `<p>${npub}</p>` }],
+      ['has an account that is not an object', { account: 'alice', content: `<p>${npub}</p>` }],
+      ['has an acct that is not text', { account: { acct: 42 }, content: `<p>${npub}</p>` }],
+    ]
+
+    it.each(badAuthorAnswers)('rejects the proof when the answer %s', async (_name, body) => {
+      answer(Response.json(body))
+      expect(await verifier.verify('mastodon.social/@alice', '1', npub))
+        .toEqual({ verified: false, error: 'Status author does not match claimed identity' })
+    })
+
+    it.each([
+      ['a number', 12345],
+      ['a list containing the npub', [npub]],
+      ['an object', { text: npub }],
+    ])('rejects the proof when content is %s', async (_name, content) => {
+      answer(Response.json({ account: { acct: 'alice' }, content }))
+      expect(await verifier.verify('mastodon.social/@alice', '1', npub))
+        .toEqual({ verified: false, error: 'npub not found in Mastodon status content' })
+    })
+  })
+
   it.each([
     ['no account after the slash', 'mastodon.social/'],
     ['only an @ after the slash', 'mastodon.social/@'],

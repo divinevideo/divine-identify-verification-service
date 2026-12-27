@@ -107,6 +107,18 @@ describe('a platform that does not answer', () => {
         expect(body.code).not.toBe('temporarily_unavailable')
         expect(rememberedFor(kv)).toBe(FAILED_TTL)
       })
+
+      it('answering 200 with a JSON null body is a rejection, not "couldn\'t check right now"', async () => {
+        const { env, kv } = createEnv()
+        const logError = vi.spyOn(console, 'error').mockImplementation(() => {})
+        vi.stubGlobal('fetch', vi.fn(async () => Response.json(null)))
+        const body = await verify(env, platform, CLAIMS[platform])
+        expect(body.verified).toBe(false)
+        expect(body.code).not.toBe('temporarily_unavailable')
+        expect(body.error).not.toMatch(/couldn't be checked right now/)
+        expect(rememberedFor(kv)).toBe(FAILED_TTL)
+        expect(logError).not.toHaveBeenCalled()
+      })
     })
   }
 

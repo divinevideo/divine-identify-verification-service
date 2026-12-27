@@ -2,14 +2,14 @@ import { discardBody, fetchFromPlatform, readJson, throwIfUnanswered, type Platf
 
 interface TikTokOEmbedResponse {
   // Display name (nickname); not unique, so unsuitable for ownership checks.
-  author_name?: string
+  author_name?: unknown
   // The @handle. Unique per account and what the video URL encodes. Present
   // in current responses but not part of TikTok's documented oEmbed schema.
-  author_unique_id?: string
+  author_unique_id?: unknown
   // Documented field, of the form https://www.tiktok.com/@handle. Used as a
   // fallback source of the handle if author_unique_id is ever dropped.
-  author_url?: string
-  title?: string
+  author_url?: unknown
+  title?: unknown
 }
 
 // Returns the @handle from a documented TikTok author_url
@@ -157,10 +157,13 @@ export class TikTokVerifier implements PlatformVerifier {
       return { verified: false, error: `TikTok oEmbed error: ${response.status}` }
     }
 
-    const data = await readJson<TikTokOEmbedResponse>(response, this.label)
-    if (data === undefined) {
+    const raw = await readJson<unknown>(response, this.label)
+    if (raw === undefined) {
       return { verified: false, error: 'Invalid JSON response from TikTok oEmbed' }
     }
+    const data = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as TikTokOEmbedResponse
+      : null
 
     // The claimed identity is the @handle parsed from the video URL. Match it
     // against the handle TikTok reports: author_unique_id when present, else
@@ -168,7 +171,11 @@ export class TikTokVerifier implements PlatformVerifier {
     // undocumented author_unique_id is ever dropped). Both are set by TikTok,
     // not the poster. author_name is the display name — not unique, not tied
     // to the handle — and cannot prove ownership.
-    const handle = data.author_unique_id || handleFromAuthorUrl(data.author_url)
+    const uniqueId = typeof data?.author_unique_id === 'string' && data.author_unique_id
+      ? data.author_unique_id
+      : null
+    const authorUrl = typeof data?.author_url === 'string' ? data.author_url : undefined
+    const handle = uniqueId || handleFromAuthorUrl(authorUrl)
     if (!handle) {
       return { verified: false, error: 'TikTok did not say whose post this is, so it cannot be checked.' }
     }
@@ -177,7 +184,7 @@ export class TikTokVerifier implements PlatformVerifier {
     }
 
     // Search title (caption) for npub
-    const title = data.title || ''
+    const title = typeof data?.title === 'string' ? data.title : ''
     if (title.includes(npub)) {
       // Report the post number for publishing, not the link: it is the only
       // form this verifier accepted before, so claims stay checkable by

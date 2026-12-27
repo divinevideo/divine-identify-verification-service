@@ -215,6 +215,44 @@ describe('TikTokVerifier', () => {
     expect(result.verified).toBe(false)
     expect(result.error).toContain('oEmbed error')
   })
+
+  // An answer that is not shaped like a TikTok oEmbed object is a rejection of
+  // this proof, not an outage: it must return a result, never throw.
+  describe('an answer that is not shaped like a TikTok oEmbed object', () => {
+    const badAuthorAnswers: Array<[string, unknown]> = [
+      ['is null', null],
+      ['is an empty list', []],
+      ['is an empty object', {}],
+      ['is text', 'x'],
+      ['is a number', 5],
+      ['has an author_unique_id that is not text', { author_unique_id: 42, title: npub }],
+      ['has an author_url that is not text', { author_url: ['https://www.tiktok.com/@testuser'], title: npub }],
+    ]
+
+    it.each(badAuthorAnswers)('rejects the proof when the answer %s', async (_name, body) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+      const result = await verifier.verify('testuser', '7123456789012345678', npub)
+      expect(result).toEqual({
+        verified: false,
+        error: 'TikTok did not say whose post this is, so it cannot be checked.',
+      })
+    })
+
+    it.each<[string, unknown]>([
+      ['a number', 12345],
+      ['a list containing the npub', [npub]],
+      ['an object', { text: npub }],
+    ])('rejects the proof when title is %s', async (_name, title) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+        author_unique_id: 'testuser',
+        title,
+      })))
+
+      const result = await verifier.verify('testuser', '7123456789012345678', npub)
+      expect(result).toEqual({ verified: false, error: 'npub not found in post caption' })
+    })
+  })
 })
 
 describe('TikTokVerifier: the links people paste', () => {

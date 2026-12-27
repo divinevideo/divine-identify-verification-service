@@ -72,6 +72,46 @@ describe('GitHubVerifier', () => {
     expect(result.verified).toBe(false)
     expect(result.error).toContain('not found')
   })
+
+  describe('an API answer that is not shaped like a gist', () => {
+    it.each<[string, unknown]>([
+      ['is null', null],
+      ['is an empty list', []],
+      ['is text', 'x'],
+      ['is a number', 5],
+    ])('falls back to raw without throwing when the API answer %s', async (_name, body) => {
+      const fetchMock = vi.fn(async (url: string) => {
+        if (String(url).includes('api.github.com')) return Response.json(body)
+        return new Response('no key here', { status: 200 })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+
+      const result = await verifier.verify('octocat', 'abc123', npub)
+      expect(result.verified).toBe(false)
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+    })
+
+    it.each<[string, unknown]>([
+      ['has an owner login that is not text', { owner: { login: 42 }, files: { 'a.md': { content: npub } } }],
+      ['has a null owner', { owner: null, files: { 'a.md': { content: npub } } }],
+    ])('rejects when the API answer %s', async (_name, body) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+      const result = await verifier.verify('octocat', 'abc123', npub)
+      expect(result).toEqual({ verified: false, error: 'Gist owner does not match claimed identity' })
+    })
+
+    it.each<[string, unknown]>([
+      ['contains a null file entry', { owner: { login: 'octocat' }, files: { 'a.md': null } }],
+      ['has a file content that is a number', { owner: { login: 'octocat' }, files: { 'a.md': { content: 12345 } } }],
+      ['has a file content that is a list containing the npub', { owner: { login: 'octocat' }, files: { 'a.md': { content: [npub] } } }],
+    ])('rejects when files %s', async (_name, body) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+      const result = await verifier.verify('octocat', 'abc123', npub)
+      expect(result).toEqual({ verified: false, error: 'npub not found in gist content' })
+    })
+  })
 })
 
 // The API path costs a credential. Unauthenticated it allows 60 calls/hour per

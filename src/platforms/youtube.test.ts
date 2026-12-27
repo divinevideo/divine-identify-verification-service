@@ -157,6 +157,61 @@ describe('YouTubeVerifier', () => {
     await expect(verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)).rejects.toThrow("couldn't be reached")
   })
 
+  // An answer that is not shaped like a YouTube video response is a rejection
+  // of this proof, not an outage: it must return a result, never throw.
+  describe('an answer that is not shaped like a YouTube video response', () => {
+    it.each<[string, unknown]>([
+      ['is null', null],
+      ['is an empty list', []],
+      ['is an empty object', {}],
+      ['is text', 'x'],
+      ['is a number', 5],
+      ['has items that is not a list (string)', { items: 'abc' }],
+      ['has items that is not a list (boolean)', { items: true }],
+      ['has items that is an object', { items: {} }],
+    ])('treats the video as not found when the answer %s', async (_name, body) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+      const result = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)
+      expect(result).toEqual({ verified: false, error: 'Video not found' })
+    })
+
+    it.each<[string, unknown]>([
+      ['contains a null item', { items: [null] }],
+      ['contains a primitive item', { items: [42] }],
+      ['has a null snippet', { items: [{ snippet: null }] }],
+      ['has a snippet that is not an object', { items: [{ snippet: 'text' }] }],
+      ['has a snippet that is a list', { items: [{ snippet: [] }] }],
+    ])('reports snippet unavailable when items %s', async (_name, body) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(body)))
+
+      const result = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)
+      expect(result).toEqual({ verified: false, error: 'Video snippet not available' })
+    })
+
+    it('rejects when channelId is not text', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+        items: [{ snippet: { channelId: 42, description: npub } }],
+      })))
+
+      const result = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)
+      expect(result).toEqual({ verified: false, error: 'Unable to determine video channel' })
+    })
+
+    it.each<[string, unknown]>([
+      ['a number', 12345],
+      ['a list containing the npub', [npub]],
+      ['an object', { text: npub }],
+    ])('rejects when description is %s', async (_name, description) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+        items: [{ snippet: { channelId: CHANNEL_A, description } }],
+      })))
+
+      const result = await verifier.verify(CHANNEL_A, 'dQw4w9WgXcQ', npub)
+      expect(result).toEqual({ verified: false, error: 'npub not found in video description' })
+    })
+  })
+
   describe('handles', () => {
     const videoOf = (channelId: string, description = `Verify: ${npub}`) => ({
       items: [{ snippet: { channelId, description, channelTitle: 'Test Channel' } }],

@@ -70,20 +70,31 @@ export class GitHubVerifier implements PlatformVerifier {
     }
 
     // An answer that stops arriving is the API not answering too: carry on with the public copy.
-    let gist: { owner?: { login?: string }; files?: Record<string, { content?: string }> } | undefined
+    let raw: unknown
     try {
-      gist = await readJson<NonNullable<typeof gist>>(response, this.label)
+      raw = await readJson<unknown>(response, this.label)
     } catch {
       return null
     }
-    if (gist === undefined) return null
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const gist = raw as { owner?: unknown; files?: unknown }
+    const rawOwner = gist.owner
+    const login = rawOwner && typeof rawOwner === 'object' && !Array.isArray(rawOwner)
+      ? (rawOwner as { login?: unknown }).login
+      : undefined
 
-    if (gist.owner?.login?.toLowerCase() !== identity.toLowerCase()) {
+    if (typeof login !== 'string' || login.toLowerCase() !== identity.toLowerCase()) {
       return { verified: false, error: 'Gist owner does not match claimed identity' }
     }
 
-    for (const file of Object.values(gist.files || {})) {
-      if (file.content && file.content.includes(npub)) {
+    const files = gist.files && typeof gist.files === 'object' && !Array.isArray(gist.files)
+      ? Object.values(gist.files as Record<string, unknown>)
+      : []
+    for (const file of files) {
+      const content = file && typeof file === 'object' && !Array.isArray(file)
+        ? (file as { content?: unknown }).content
+        : undefined
+      if (typeof content === 'string' && content.includes(npub)) {
         return { verified: true }
       }
     }
