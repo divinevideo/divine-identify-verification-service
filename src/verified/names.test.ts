@@ -19,7 +19,7 @@ describe('parseOldPlatform', () => {
     [' x ', 'twitter'],
     ['github', 'github'],
     ['  Bluesky ', 'bluesky'],
-    ['instagram', 'not_supported'],
+    ['instagram', 'instagram'],
     ['snapchat', 'not_supported'],
     ['myspace', null],
     ['', null],

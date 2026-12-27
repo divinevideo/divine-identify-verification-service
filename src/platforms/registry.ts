@@ -18,6 +18,10 @@ export function getVerifier(platform: Platform, githubToken?: string, youtubeApi
     case 'bluesky': return new BlueskyVerifier()
     case 'discord': return new DiscordVerifier(discordBotToken, discordVerifyChannelId)
     case 'youtube': return new YouTubeVerifier(youtubeApiKey, cacheKv)
+    case 'instagram': return {
+      name: 'instagram', label: 'Instagram',
+      async verify() { return { verified: false, error: 'Instagram requires a confirmed sign-in' } },
+    }
     case 'tiktok': return new TikTokVerifier()
     default: {
       // A platform added to Platform without a case here fails the typecheck:
@@ -34,8 +38,8 @@ export function getPlatformInfo(opts?: {
   discordEnabled?: boolean
   // Whether sign-in (OAuth) is set up for each sign-in platform, matching
   // what /auth/:platform/start would do. Only read for twitter, bluesky,
-  // youtube and tiktok; other platforms have no sign-in path.
-  oauthAvailable?: { twitter?: boolean; bluesky?: boolean; youtube?: boolean; tiktok?: boolean }
+  // youtube, instagram and tiktok; other platforms have no sign-in path.
+  oauthAvailable?: { twitter?: boolean; bluesky?: boolean; youtube?: boolean; tiktok?: boolean; instagram?: boolean }
   // Days a confirmed sign-in link lasts. Reported on every platform where
   // sign-in is set up (oauth is true), except Bluesky, whose confirmed links
   // last until unlinked.
@@ -60,6 +64,9 @@ export function getPlatformInfo(opts?: {
   // TikTok proof posts use TikTok's public oEmbed and need no credentials, so
   // TikTok is always supported; only its sign-in waits for approval (#39).
   platforms.tiktok = { label: 'TikTok', supported: true, oauth: !!opts?.oauthAvailable?.tiktok }
+  if (opts?.oauthAvailable?.instagram) {
+    platforms.instagram = { label: 'Instagram (professional)', supported: true, oauth: true, proof_post: false }
+  }
   const days = opts?.signinLifetimeDays
   if (typeof days === 'number') {
     for (const [name, info] of Object.entries(platforms)) {

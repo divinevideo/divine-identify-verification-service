@@ -9,7 +9,7 @@ import { VALID_PLATFORMS } from '../utils/validation'
 
 // Platforms the old site listed but this service doesn't verify. They are named
 // so the old endpoints can answer them explicitly rather than as unknown input.
-const UNSUPPORTED_OLD_PLATFORMS = ['instagram', 'snapchat']
+const UNSUPPORTED_OLD_PLATFORMS = ['snapchat']
 
 export function oldPlatformName(platform: Platform): string {
   return platform === 'twitter' ? 'x' : platform

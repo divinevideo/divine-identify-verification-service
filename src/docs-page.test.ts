@@ -75,7 +75,7 @@ describe('GET /docs', () => {
   it('says an unknown platform is a 400 and one only the old host listed is a 404', async () => {
     const html = await (await get('/docs')).text()
     expect(html).toContain('<tr><td><code>invalid_request</code></td><td>400</td><td><code>platform</code> or <code>identity</code> is missing, or <code>platform</code> is not a platform name either host knows</td></tr>')
-    expect(html).toContain("the platform is one verify.divine.video listed that this verifier doesn't check (<code>instagram</code>, <code>snapchat</code>)</td></tr>")
+    expect(html).toContain("the platform is one verify.divine.video listed that this verifier doesn't check (<code>snapchat</code>)</td></tr>")
   })
 
   it('explains persistent unknown lookup results and bounded retries', async () => {

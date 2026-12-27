@@ -3,14 +3,14 @@
 import type { Bindings, OAuthPlatform } from '../types'
 
 // The fixed order the effective list is reported in.
-const SIGNIN_PLATFORMS: readonly OAuthPlatform[] = ['twitter', 'bluesky', 'youtube', 'tiktok']
+const SIGNIN_PLATFORMS: readonly OAuthPlatform[] = ['twitter', 'bluesky', 'youtube', 'tiktok', 'instagram']
 
 // The last raw value parsed and its result. signInLinksOff runs on every
 // request, so parsing and warning each time would repeat the same warning for
 // a typo in the secret; a Worker isolate sees one value until it is replaced.
 let memo: { raw: string; result: OAuthPlatform[] } | undefined
 
-/** Listed platforms, in the order twitter, bluesky, youtube, tiktok, without repeats. */
+/** Listed platforms, in the order twitter, bluesky, youtube, tiktok, instagram, without repeats. */
 export function signInLinksOff(env: Bindings): OAuthPlatform[] {
   const raw = env.SIGNIN_LINKS_OFF ?? ''
   if (memo && memo.raw === raw) return [...memo.result]

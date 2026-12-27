@@ -1,6 +1,7 @@
 import { Hono } from 'hono'
 import type { Bindings } from '../types'
 import { getPlatformInfo } from '../platforms/registry'
+import { isInstagramOAuthUsable } from '../oauth/instagram'
 import { isTikTokOAuthUsable } from '../oauth/tiktok'
 import { isTwitterOAuthUsable } from '../oauth/twitter'
 import { isBlueskyOAuthUsable } from '../oauth/bluesky'
@@ -23,6 +24,7 @@ platforms.get('/', (c) => {
       // state everyone gets. Off until TIKTOK_OAUTH_ENABLED is "true" and the
       // key, secret and redirect base are set. Production keeps the flag
       // "false" until its credentials pass an end-to-end check (#39).
+      instagram: isInstagramOAuthUsable(c.env),
       tiktok: isTikTokOAuthUsable(c.env),
     },
     signinLifetimeDays: FIXED_SIGNIN_LIFETIME_DAYS,
