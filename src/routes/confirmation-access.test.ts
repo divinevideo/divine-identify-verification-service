@@ -273,28 +273,42 @@ describe('GET /auth/confirmation-access', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
-  it('refuses with 503, not the app-wide 500, when the IP limit cannot be read or saved', async () => {
+  it('refuses with 503, not the app-wide 500, when the IP limit cannot be read', async () => {
     const key = schnorr.utils.randomSecretKey()
     const lines: string[] = []
     const capture = (...args: unknown[]) => { lines.push(args.map(a => String(a)).join(' ')) }
     vi.spyOn(console, 'info').mockImplementation(capture)
     vi.spyOn(console, 'error').mockImplementation(capture)
     // A storage error's message can carry the key it failed on, and the key holds the IP.
-    const failure = () => { throw new Error(`KV PUT failed: 429 Too Many Requests rl:access:${CLIENT_IP}:1`) }
-    const broken: [string, KVNamespace][] = [
-      ['read', { ...createMockKV(), get: async () => failure() } as unknown as KVNamespace],
-      ['write', { ...createMockKV(), put: async () => failure() } as unknown as KVNamespace],
-    ]
-    for (const [name, kv] of broken) {
-      const res = await ask(env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
-      expect(res.status, name).toBe(503)
-      const body = await res.json() as Record<string, unknown>
-      expect(typeof body.error, name).toBe('string')
-      expect(body, name).not.toHaveProperty('access')
-      expect(res.headers.get('Cache-Control'), name).toBe('no-store')
-    }
+    const kv = {
+      ...createMockKV(),
+      get: async () => { throw new Error(`KV GET failed: rl:access:${CLIENT_IP}:1`) },
+    } as unknown as KVNamespace
+    const res = await ask(env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
+    expect(res.status).toBe(503)
+    const body = await res.json() as Record<string, unknown>
+    expect(typeof body.error).toBe('string')
+    expect(body).not.toHaveProperty('access')
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(lines.filter(line => line.startsWith('Confirmation access: '))).toEqual(['Confirmation access: refused, 503', 'Confirmation access: refused, 503'])
+    expect(lines.filter(line => line.startsWith('Confirmation access: '))).toEqual(['Confirmation access: refused, 503'])
+    for (const line of lines) expect(line).not.toContain(CLIENT_IP)
+  })
+
+  it('still answers when saving the IP limit fails, without logging the address', async () => {
+    const key = schnorr.utils.randomSecretKey()
+    const lines: string[] = []
+    const capture = (...args: unknown[]) => { lines.push(args.map(a => String(a)).join(' ')) }
+    vi.spyOn(console, 'info').mockImplementation(capture)
+    vi.spyOn(console, 'error').mockImplementation(capture)
+    const kv = {
+      ...createMockKV(),
+      put: async () => { throw new Error(`KV PUT failed: 429 Too Many Requests rl:access:${CLIENT_IP}:1`) },
+    } as unknown as KVNamespace
+    const res = await ask(env({ RATE_LIMIT_KV: kv, CONFIRMATION_TESTERS: pubkeyOf(key) }), nostrHeader(await signNip98(key)))
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ access: 'yes' })
+    expect(res.headers.get('Cache-Control')).toBe('no-store')
     for (const line of lines) expect(line).not.toContain(CLIENT_IP)
   })
 
