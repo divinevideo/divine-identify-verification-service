@@ -587,7 +587,7 @@ describe('GET /auth/:platform/start return address', () => {
     // running locally and accepts a local return address.
     const res = await app.request(`http://localhost:8787/auth/twitter/start?pubkey=${'a'.repeat(64)}&return_url=${encodeURIComponent('http://localhost:5173/?signin=abc#verify-here')}`, {}, env)
     expect(res.status).toBe(302)
-    expect(res.headers.get('Location')).toMatch(/^https:\/\/twitter\.com\/i\/oauth2\/authorize\?/)
+    expect(res.headers.get('Location')).toMatch(/^https:\/\/x\.com\/i\/oauth2\/authorize\?/)
   })
 })
 

@@ -73,8 +73,8 @@ other request throws. Where a proof check's request throws, the tests expect the
 
 - Twitter:
   - Start returns a provider `url` whose query carries `state`.
-  - `POST https://api.twitter.com/2/oauth2/token` answers `{ access_token }`.
-  - `GET https://api.twitter.com/2/users/me...` answers `{ data: { id, username } }`.
+  - `POST https://api.x.com/2/oauth2/token` answers `{ access_token }`.
+  - `GET https://api.x.com/2/users/me...` answers `{ data: { id, username } }`.
 - Bluesky:
   - `...com.atproto.identity.resolveHandle?handle=...` (any host) answers `{ did }`.
   - `https://plc.directory/<did>` answers a DID document with `alsoKnownAs: ["at://<handle>"]` and
