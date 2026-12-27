@@ -386,6 +386,33 @@ describe('startBlueskyOAuth - DPoP nonce retry', () => {
     expect(fetchMock).toHaveBeenCalledTimes(redirectedFetch + 1)
   })
 
+  it.each([
+    ['the first PAR request', []],
+    ['the PAR retry with a nonce', [parNonceRequired('nonce1')]],
+  ])('answers 502 and logs the failure kind when %s cannot be sent', async (_label, before) => {
+    const discovery = mockDiscoveryChain()
+    const fetchMock = vi.fn()
+    for (const response of [...discovery, ...before]) fetchMock.mockResolvedValueOnce(response)
+    fetchMock.mockRejectedValueOnce(new TypeError('connect failed for https://bsky.social/oauth/par alice.bsky.social'))
+    vi.stubGlobal('fetch', fetchMock)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const resp = await startBlueskyOAuth(
+      makeEnv(),
+      'abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234abcd1234',
+      'alice.bsky.social',
+      'https://verifier.divine.video/',
+      undefined,
+    )
+
+    expect(resp.status).toBe(502)
+    expect(await resp.json()).toEqual({ error: 'Bluesky authorization request failed' })
+    expect(errorSpy).toHaveBeenCalledWith('Bluesky PAR unreachable:', 'TypeError')
+    const logged = JSON.stringify(errorSpy.mock.calls)
+    expect(logged).not.toContain('alice.bsky.social')
+    expect(logged).not.toContain('bsky.social/oauth/par')
+  })
+
   it('returns 503 when OAUTH_REDIRECT_BASE is not set', async () => {
     const env = makeEnv({ OAUTH_REDIRECT_BASE: undefined })
     const resp = await startBlueskyOAuth(

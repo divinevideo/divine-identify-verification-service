@@ -180,19 +180,32 @@ export async function startBlueskyOAuth(
     login_hint: handle,
   })
 
+  const parEndpoint = authServer.pushedAuthorizationRequestEndpoint
+
+  async function postPar(proof: string): Promise<Response | null> {
+    try {
+      return await fetchPublic(parEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'DPoP': proof,
+        },
+        body: parBody,
+      })
+    } catch (err) {
+      // Log only the error kind so neither the authorization server URL nor
+      // the handle can leak through a network error message.
+      console.error('Bluesky PAR unreachable:', err instanceof Error ? err.name : typeof err)
+      return null
+    }
+  }
+
   // AT Protocol OAuth requires DPoP nonce exchange: the auth server rejects
   // the first PAR request with a use_dpop_nonce error and a DPoP-Nonce header.
   // We retry once with the nonce included in the DPoP proof.
-  let parResp = await fetchPublic(authServer.pushedAuthorizationRequestEndpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      'DPoP': dpopProof,
-    },
-    body: parBody,
-  })
+  let parResp = await postPar(dpopProof)
 
-  if (!parResp.ok) {
+  if (parResp && !parResp.ok) {
     const dpopNonce = parResp.headers.get('DPoP-Nonce')
     if (dpopNonce) {
       const dpopProofWithNonce = await createDPoPProof(
@@ -202,15 +215,15 @@ export async function startBlueskyOAuth(
         authServer.pushedAuthorizationRequestEndpoint,
         dpopNonce,
       )
-      parResp = await fetchPublic(authServer.pushedAuthorizationRequestEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-          'DPoP': dpopProofWithNonce,
-        },
-        body: parBody,
-      })
+      parResp = await postPar(dpopProofWithNonce)
     }
+  }
+
+  if (!parResp) {
+    return new Response(JSON.stringify({ error: 'Bluesky authorization request failed' }), {
+      status: 502,
+      headers: { 'Content-Type': 'application/json' },
+    })
   }
 
   if (!parResp.ok) {
