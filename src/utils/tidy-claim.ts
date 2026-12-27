@@ -13,7 +13,7 @@ const YOUTUBE_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com']
 // YouTube Music links to a video only as a watch link.
 const YOUTUBE_MUSIC_HOSTS = ['music.youtube.com']
 const YOUTUBE_EMBED_HOSTS = ['www.youtube-nocookie.com']
-const AT_PREFIX = ['twitter', 'bluesky', 'github', 'telegram', 'tiktok']
+const AT_PREFIX = ['twitter', 'bluesky', 'github', 'telegram', 'tiktok', 'instagram']
 
 // A pasted http(s) link, or null. Only links are parsed; other text is left alone.
 function link(text: string): URL | null {

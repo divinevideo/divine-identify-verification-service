@@ -144,3 +144,9 @@ verification, and operator rollback, see [production deployment](docs/production
 ---
 
 Part of [Divine](https://divine.video) — your playground for human creativity · [Brand guidelines](https://github.com/divinevideo/brand-guidelines)
+
+### Instagram professional accounts
+
+Account verification uses a separate read-only Instagram Login grant. It requests only `instagram_business_basic`. Add the HTTPS callback at `/auth/instagram/callback` on the configured verifier origin. Use managed settings for `INSTAGRAM_CLIENT_ID` and `INSTAGRAM_CLIENT_SECRET`. Leave `INSTAGRAM_OAUTH_ENABLED` unset until approved and tested. Enabling requires `SIGNIN_CONFIRMATION=required`. Keep the sign-in switch and the subscription rollout independent.
+
+When available, GET /platforms reports `instagram` with `oauth: true` and `proof_post: false`. Creator and business accounts can confirm a link with their signed list. The verifier discards tokens. Handle changes are not rechecked during the sign-in lifetime. Test account changes and unlinking before enabling. Use `SIGNIN_LINKS_OFF` to withdraw existing links. None of these settings authorize publishing or login to Divine.

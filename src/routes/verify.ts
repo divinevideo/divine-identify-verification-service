@@ -20,7 +20,7 @@ export const MAX_BATCH_SIZE = 10
 // Platforms whose accounts can be linked by signing in, and the proof value
 // Divine's page and app write for such a link: there is no post to check, only
 // the verifier's record of the sign-in.
-export const SIGNIN_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(['twitter', 'bluesky', 'youtube', 'tiktok'])
+export const SIGNIN_PLATFORMS: ReadonlySet<Platform> = new Set<Platform>(['twitter', 'bluesky', 'youtube', 'tiktok', 'instagram'])
 const SIGNIN_PROOF = 'oauth'
 
 // The public answer is the same for every sign-in link without a counting
@@ -668,6 +668,7 @@ const PLATFORM_LABELS: Record<string, string> = {
   telegram: 'Telegram',
   discord: 'Discord',
   youtube: 'YouTube',
+  instagram: 'Instagram',
   tiktok: 'TikTok',
   nip05: 'NIP-05',
 }

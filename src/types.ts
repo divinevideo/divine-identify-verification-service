@@ -18,6 +18,9 @@ export type Bindings = {
   TWITTER_ACCOUNT_LOOKUP_TTL_SECONDS?: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
+  INSTAGRAM_CLIENT_ID?: string
+  INSTAGRAM_CLIENT_SECRET?: string
+  INSTAGRAM_OAUTH_ENABLED?: string
   TIKTOK_CLIENT_KEY?: string
   TIKTOK_CLIENT_SECRET?: string
   TIKTOK_OAUTH_ENABLED?: string
@@ -50,7 +53,7 @@ export type Bindings = {
   CONFIRMATION_ACCESS_TOKEN?: string
 }
 
-export type OAuthPlatform = 'twitter' | 'bluesky' | 'youtube' | 'tiktok'
+export type OAuthPlatform = 'twitter' | 'bluesky' | 'youtube' | 'tiktok' | 'instagram'
 
 export interface OAuthState {
   platform: OAuthPlatform
@@ -99,7 +102,7 @@ export interface OAuthVerification {
   access_required?: true
 }
 
-export type Platform = 'github' | 'twitter' | 'mastodon' | 'telegram' | 'bluesky' | 'discord' | 'youtube' | 'tiktok'
+export type Platform = 'github' | 'twitter' | 'mastodon' | 'telegram' | 'bluesky' | 'discord' | 'youtube' | 'tiktok' | 'instagram'
 
 export type VerificationCode =
   | 'discord_invalid_proof_format'
@@ -175,12 +178,13 @@ export interface Nip05VerifyResult {
 
 export interface PlatformInfo {
   label: string
-  // Whether this deployment can check a proof post for this platform. Sign-in
-  // is reported separately, by oauth, and does not affect this flag.
+  // Whether this deployment offers a verification method for this platform.
   supported: boolean
+  // Explicitly false for platforms without a proof post method.
+  proof_post?: boolean
   // Whether sign-in (OAuth) is set up for this platform, matching what
   // /auth/:platform/start would do. Present only for the platforms that
-  // offer a sign-in path (twitter, bluesky, youtube, tiktok).
+  // offer a sign-in path.
   oauth?: boolean
   // Days a confirmed sign-in link on this platform lasts, then the person signs
   // in again. Present where oauth is true.

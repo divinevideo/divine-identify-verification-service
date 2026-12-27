@@ -1,5 +1,6 @@
 import type { Bindings } from './types'
 import { signInLinksAreOff } from './oauth/signin-switch'
+import { isInstagramOAuthUsable } from './oauth/instagram'
 import { isTikTokOAuthUsable } from './oauth/tiktok'
 import { isTwitterOAuthUsable } from './oauth/twitter'
 import { isYouTubeOAuthUsable } from './oauth/youtube'
@@ -10,6 +11,7 @@ import { isYouTubeOAuthUsable } from './oauth/youtube'
 export interface PlatformFlags {
   hasYouTube: boolean
   hasTikTok: boolean
+  instagramOAuthEnabled?: boolean
   twitterOAuthEnabled: boolean
   blueskyLinksOff: boolean
   youtubeOAuthEnabled: boolean
@@ -36,6 +38,7 @@ export function platformFlags(env: Bindings, tiktokOAuthReviewEnabled: boolean):
   const hasYouTube = !!env.YOUTUBE_API_KEY
   return {
     hasYouTube,
+    instagramOAuthEnabled: isInstagramOAuthUsable(env),
     hasTikTok: true, // TikTok oEmbed is public, no key needed for proof verification
     // Twitter proof posts use the public oEmbed endpoint and need no
     // credentials; only sign-in does, so the page hides just that path.
@@ -58,6 +61,7 @@ export function oauthPlatformsFor(flags: PlatformFlags): OAuthPlatform[] {
     ...(flags.twitterOAuthEnabled ? [{ value: 'twitter', name: 'Twitter', shortLabel: 'Twitter/X', optionLabel: 'Twitter / X' }] : []),
     ...(!flags.blueskyLinksOff ? [{ value: 'bluesky', name: 'Bluesky', shortLabel: 'Bluesky', optionLabel: 'Bluesky' }] : []),
     ...(flags.youtubeOAuthEnabled ? [{ value: 'youtube', name: 'YouTube', shortLabel: 'YouTube', optionLabel: 'YouTube' }] : []),
+    ...(flags.instagramOAuthEnabled ? [{ value: 'instagram', name: 'Instagram', shortLabel: 'Instagram', optionLabel: 'Instagram (professional)' }] : []),
     ...(flags.hasTikTok && flags.tiktokOAuthEnabled ? [{ value: 'tiktok', name: 'TikTok', shortLabel: 'TikTok', optionLabel: 'TikTok' }] : []),
   ]
 }

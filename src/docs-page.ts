@@ -67,8 +67,9 @@ Authorization: Nostr &lt;base64 NIP-98 event&gt;</pre>
   const tiktokOAuthHistoryNote = hasTikTok && !tiktokOAuthEnabled && !tiktokLinksOff
     ? ' Existing TikTok OAuth verifications remain recognized.'
     : ''
-  const extraPlatformCodes = (hasYouTube ? ', <code>youtube</code>' : '') + (hasTikTok ? ', <code>tiktok</code>' : '')
+  const extraPlatformCodes = (hasYouTube ? ', <code>youtube</code>' : '') + (hasTikTok ? ', <code>tiktok</code>' : '') + (opts.instagramOAuthEnabled ? ', <code>instagram</code>' : '')
   const otherOAuthStartExamples = [
+    opts.instagramOAuthEnabled && exampleValue !== 'instagram' ? `POST ${origin}/auth/instagram/start  {"pubkey":"hex64","start_check":"…"}` : '',
     twitterOAuthEnabled && exampleValue !== 'twitter' ? `POST ${origin}/auth/twitter/start  {"pubkey":"hex64","start_check":"…"}` : '',
     youtubeOAuthEnabled && exampleValue !== 'youtube' ? `POST ${origin}/auth/youtube/start  {"pubkey":"hex64","start_check":"…"}` : '',
     hasTikTok && tiktokOAuthEnabled && exampleValue !== 'tiktok' ? `POST ${origin}/auth/tiktok/start  {"pubkey":"hex64","start_check":"…"}` : '',
@@ -158,6 +159,7 @@ ${PAGE_STYLES}
         </tr>
         ${ytTableRow}
         ${ttTableRow}
+        ${opts.instagramOAuthEnabled ? '<tr><td><code>instagram</code></td><td>Professional username</td><td><code>oauth</code> only</td><td>Yes</td></tr>' : ''}
       </table>
       </div>
     </section>
@@ -313,7 +315,7 @@ GET ${origin}/verify/mastodon/mastodon.social/@example/109876543210?pubkey=7e7e.
         <tr><th>Code</th><th>Status</th><th>Meaning</th></tr>
         <tr><td><code>invalid_pubkey</code></td><td>400</td><td>The pubkey is not 64 hex characters</td></tr>
         <tr><td><code>invalid_request</code></td><td>400</td><td><code>platform</code> or <code>identity</code> is missing, or <code>platform</code> is not a platform name either host knows</td></tr>
-        <tr><td><code>not_found</code></td><td>404</td><td>No one verifies this account right now, the identity can't be checked, or the platform is one verify.divine.video listed that this verifier doesn't check (<code>instagram</code>, <code>snapchat</code>)</td></tr>
+        <tr><td><code>not_found</code></td><td>404</td><td>No one verifies this account right now, the identity can't be checked, or the platform is one verify.divine.video listed that this verifier doesn't check (<code>snapchat</code>)</td></tr>
         <tr><td><code>rate_limited</code></td><td>429</td><td>The per-IP limit is spent; see Rate Limits below</td></tr>
         <tr><td><code>temporarily_unavailable</code></td><td>503</td><td>For <code>/verified/:pubkey</code>, Divine's relay or verifier storage could not be read; try again shortly. For the lookup, verifier storage failed while counting the request or reading records, or no owner checked out and something could not be checked, including candidates or tags left out by search and check limits; repeating the request may not change the answer.</td></tr>
       </table>
@@ -385,7 +387,7 @@ Content-Type: application/json
       <h2>Other Endpoints</h2>
       <div class="endpoint">
         <h3><span class="method get">GET</span> <code>/platforms</code></h3>
-        <p>List platforms currently available to clients. Twitter/X, Bluesky, YouTube (when listed), and TikTok each include an <code>oauth</code> field: <code>true</code> when sign-in is set up and switched on for that platform, <code>false</code> when only a proof post works. Each entry's <code>supported</code> is <code>false</code> when this deployment can't check that platform's proof posts, such as Discord without its bot token. Where sign-in is set up (<code>oauth</code> is <code>true</code>), the entry also includes <code>signin_expires_after_days</code>: how many days a confirmed sign-in link lasts. Bluesky leaves it out: new confirmed links saved with a DID have no expiry. Account inactivity stops a link counting without changing its stored record.${confirmationPlatformsNote}</p>
+        <p>List platforms currently available to clients. Twitter/X, Bluesky, YouTube (when listed), and TikTok each include an <code>oauth</code> field: <code>true</code> when sign-in is set up and switched on for that platform, <code>false</code> when only a proof post works. An entry has <code>supported: false</code> when this deployment has no way to verify the account, as with Discord without its bot token. ${opts.instagramOAuthEnabled ? 'Instagram has <code>supported: true</code> and <code>oauth: true</code> with <code>proof_post: false</code>. Offer sign-in only. ' : ''}Where sign-in is set up (<code>oauth</code> is <code>true</code>), the entry also includes <code>signin_expires_after_days</code>: how many days a confirmed sign-in link lasts. Bluesky leaves it out: new confirmed links saved with a DID have no expiry. Account inactivity stops a link counting without changing its stored record.${confirmationPlatformsNote}</p>
       </div>
       <div class="endpoint">
         <h3><span class="method get">GET</span> <code>/health</code></h3>

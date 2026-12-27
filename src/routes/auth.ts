@@ -15,6 +15,7 @@ import { signInConfirmationMode, confirmCodePlacement, isSignInToken, type Confi
 import { startTwitterOAuth, handleTwitterCallback } from '../oauth/twitter'
 import { startBlueskyOAuth, handleBlueskyCallback, blueskyClientMetadata } from '../oauth/bluesky'
 import { startYouTubeOAuth, handleYouTubeCallback } from '../oauth/youtube'
+import { startInstagramOAuth, handleInstagramCallback } from '../oauth/instagram'
 import { startTikTokOAuth, handleTikTokCallback, isTikTokOAuthUsable } from '../oauth/tiktok'
 import { confirmationGate, confirmationGateFor } from '../oauth/confirmation-gate'
 import { confirmationAccess } from '../oauth/confirmation-access'
@@ -317,7 +318,7 @@ auth.all('/confirmation-access', async (c) => {
   return c.json(requiresConfirmation ? { access, signin_requires: 'confirmation' as const } : { access })
 })
 
-const OAUTH_PLATFORMS = new Set(['twitter', 'bluesky', 'youtube', 'tiktok'])
+const OAUTH_PLATFORMS = new Set(['twitter', 'bluesky', 'youtube', 'tiktok', 'instagram'])
 const platformForLog = (platform: string) => (OAUTH_PLATFORMS.has(platform) ? platform : 'unknown')
 
 interface StartRequest {
@@ -365,6 +366,9 @@ async function startSignIn(c: Context<{ Bindings: Bindings }>, req: StartRequest
     case 'youtube':
       return startYouTubeOAuth(c.env, normalizedPubkey, returnUrl, req.startCheck)
 
+    case 'instagram':
+      return startInstagramOAuth(c.env, normalizedPubkey, returnUrl, req.startCheck)
+
     case 'tiktok': {
       const allowSandbox = getCookie(c, 'tiktok_oauth_review') === '1'
       if (!isTikTokOAuthUsable(c.env, allowSandbox)) {
@@ -375,7 +379,7 @@ async function startSignIn(c: Context<{ Bindings: Bindings }>, req: StartRequest
     }
 
     default:
-      return c.json({ error: 'OAuth not supported for this platform. Supported: twitter, bluesky, youtube, tiktok' }, 400)
+      return c.json({ error: 'OAuth not supported for this platform. Supported: twitter, bluesky, youtube, tiktok, instagram' }, 400)
   }
 }
 
@@ -445,6 +449,7 @@ auth.get('/:platform/start', async (c) => {
 const SIGN_IN_LABELS: Record<OAuthPlatform, string> = {
   twitter: 'Twitter',
   youtube: 'YouTube',
+  instagram: 'Instagram',
   tiktok: 'TikTok',
   bluesky: 'Bluesky',
 }
@@ -566,6 +571,17 @@ auth.get('/youtube/callback', async (c) => {
   }
 })
 
+auth.get('/instagram/callback', async (c) => {
+  const { code, state, error } = c.req.query()
+  if (error) return redirectAfterUnfinishedSignIn(c, 'instagram', error, state)
+  if (!code || !state) return c.json({ error: 'Missing code or state parameter' }, 400)
+  try {
+    return finishSignIn(c, 'instagram', await handleInstagramCallback(c.env, code, state))
+  } catch {
+    return c.redirect(buildReturnUrl('/', SIGN_IN_FAILED))
+  }
+})
+
 auth.get('/tiktok/callback', async (c) => {
   const code = c.req.query('code')
   const state = c.req.query('state')
@@ -622,8 +638,8 @@ auth.get('/:platform/status', async (c) => {
   if (!identity) {
     return c.json({ error: 'Missing identity parameter' }, 400)
   }
-  if (platform !== 'twitter' && platform !== 'bluesky' && platform !== 'youtube' && platform !== 'tiktok') {
-    return c.json({ error: 'OAuth status only available for twitter, bluesky, youtube, and tiktok' }, 400)
+  if (platform !== 'twitter' && platform !== 'bluesky' && platform !== 'youtube' && platform !== 'tiktok' && platform !== 'instagram') {
+    return c.json({ error: 'OAuth status only available for twitter, bluesky, youtube, tiktok, and instagram' }, 400)
   }
 
   const normalizedPubkey = normalizePubkey(pubkey)

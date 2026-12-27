@@ -10,11 +10,12 @@ export interface LookupPageOptions {
   nonce: string
   hasYouTube: boolean
   hasTikTok: boolean
+  instagramOAuthEnabled?: boolean
 }
 
 export function renderLookupPage(opts: LookupPageOptions): string {
   const { origin, nonce, hasYouTube, hasTikTok } = opts
-  const extraLookupPlatforms = (hasYouTube ? ",'youtube'" : '') + (hasTikTok ? ",'tiktok'" : '')
+  const extraLookupPlatforms = (hasYouTube ? ",'youtube'" : '') + (hasTikTok ? ",'tiktok'" : '') + (opts.instagramOAuthEnabled ? ",'instagram'" : '')
 
   return `<!DOCTYPE html>
 <html lang="en">

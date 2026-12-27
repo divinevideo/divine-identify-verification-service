@@ -698,6 +698,22 @@ describe('the two ways to link an account', () => {
     expect(html.indexOf('id="link-with-post"')).toBeLessThan(html.indexOf('id="quick-connect"'))
   })
 
+  it('routes professional accounts to Quick Connect and documents sign-in as the only proof', async () => {
+    const env = {
+      OAUTH_REDIRECT_BASE: 'https://verifier.divine.video', SIGNIN_CONFIRMATION: 'required',
+      INSTAGRAM_OAUTH_ENABLED: 'true', INSTAGRAM_CLIENT_ID: 'client', INSTAGRAM_CLIENT_SECRET: 'secret',
+    }
+    const html = await homeHtml(undefined, env)
+    expect(pillTargets(html).instagram).toBe('quick-connect')
+    expect(quickConnectCard(html)).toContain('<option value="instagram">Instagram (professional)</option>')
+    expect(postCard(html)).toContain('For Instagram, use <a href="#quick-connect">Quick Connect</a>')
+    expect(postCard(html)).not.toContain('Works for every platform.')
+    expect(postCard(html)).toContain('<option hidden disabled value="instagram">')
+    const docs = await docsHtml(undefined, env)
+    expect(docs).toContain('<td>Professional username</td><td><code>oauth</code> only</td><td>Yes</td>')
+    expect(docs).toContain('<code>proof_post: false</code>')
+  })
+
   it('shows the post form open, not folded away', async () => {
     const html = await homeHtml()
     expect(html).not.toContain('id="advanced-proof"')
@@ -946,8 +962,8 @@ describe('response fields in the API docs', () => {
     expect(html).toContain('a pasted post link was reduced to the part the check uses')
   })
 
-  it('says a /platforms entry is unsupported when this deployment cannot check its proof posts', async () => {
-    expect(await docsHtml()).toContain("Each entry's <code>supported</code> is <code>false</code> when this deployment can't check that platform's proof posts, such as Discord without its bot token.")
+  it('says a /platforms entry is unsupported when this deployment has no verification method', async () => {
+    expect(await docsHtml()).toContain("An entry has <code>supported: false</code> when this deployment has no way to verify the account, as with Discord without its bot token.")
   })
 
   it('says canonical_identity also reports a tidied account', async () => {
