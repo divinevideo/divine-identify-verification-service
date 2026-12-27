@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import worker from '../index'
 import type { Bindings } from '../types'
 import { oauthVerificationKey } from '../oauth/state'
+import { saveSignIn } from '../oauth/signin-records'
 import { cacheKey } from '../utils/cache'
 import { hexToNpub } from '../utils/npub'
 
@@ -65,12 +66,85 @@ async function link(env: Bindings, platform: string, identity: string, proof: st
 const ROUTES = [['single', single], ['batch', batch], ['link', link]] as const
 const ACCOUNTS = [['twitter', 'jack'], ['youtube', '@somechannel'], ['tiktok', 'someone']] as const
 
-function confirmedRecord(store: Map<string, string>, platform: string, identity: string, ageDays = 0) {
+function confirmedRecord(store: Map<string, string>, platform: string, identity: string, ageDays = 0, accountId?: string) {
   store.set(oauthVerificationKey(platform as 'twitter', identity, PUBKEY), JSON.stringify({
     platform, identity, pubkey: PUBKEY, verified: true, method: 'oauth',
     checked_at: Math.floor(Date.now() / 1000) - ageDays * 24 * 60 * 60, confirmed: true,
+    ...(accountId ? { account_id: accountId } : {}),
   }))
 }
+
+describe('optional X sign-in account recheck', () => {
+  const ACCOUNT_ID = '123456789'
+  const lookupConfig = { TWITTER_ACCOUNT_LOOKUP_TOKEN: 'synthetic-app-token', TWITTER_ACCOUNT_LOOKUP_TTL_SECONDS: '3600' }
+  const missing = { type: 'https://api.x.com/2/problems/resource-not-found', resource_type: 'user', resource_id: ACCOUNT_ID }
+
+  it('leaves the lookup off until both settings are configured', async () => {
+    const { env, store } = makeEnv({ TWITTER_ACCOUNT_LOOKUP_TOKEN: lookupConfig.TWITTER_ACCOUNT_LOOKUP_TOKEN })
+    confirmedRecord(store, 'twitter', 'example_user', 0, ACCOUNT_ID)
+
+    expect(await single(env, 'twitter', 'example_user', 'oauth')).toMatchObject({ verified: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it.each(ROUTES)('%s uses the saved account ID and rejects a provider-confirmed missing account', async (_route, check) => {
+    const { env, store } = makeEnv(lookupConfig)
+    confirmedRecord(store, 'twitter', 'example_user', 0, ACCOUNT_ID)
+    fetchMock.mockResolvedValueOnce(json({ errors: [missing] }, 404))
+
+    expect(await check(env, 'twitter', 'example_user', 'oauth')).toMatchObject({
+      verified: false,
+      code: 'signin_account_changed',
+      error: 'The account that signed in is no longer active on X, so the link no longer counts.',
+    })
+    expect(fetchMock).toHaveBeenCalledWith(`https://api.x.com/2/users/${ACCOUNT_ID}`, expect.objectContaining({
+      headers: { Accept: 'application/json', Authorization: 'Bearer synthetic-app-token' },
+      redirect: 'error',
+    }))
+    expect(store.has(oauthVerificationKey('twitter', 'example_user', PUBKEY))).toBe(true)
+  })
+
+  it.each([
+    ['provider outage', 503, null],
+    ['rate limit', 429, { errors: [missing] }],
+    ['untyped not found', 404, { message: 'not found' }],
+    ['another ID is missing', 200, { errors: [{ ...missing, resource_id: '999999999' }] }],
+    ['an ambiguous ID', 404, { errors: [{ ...missing, value: '999999999' }] }],
+    ['account present', 200, { data: { id: ACCOUNT_ID, username: 'example_user' } }],
+  ] as const)('preserves the existing link and reuses the answer for %s', async (_case, status, body) => {
+    const { env, store } = makeEnv(lookupConfig)
+    confirmedRecord(store, 'twitter', 'example_user', 0, ACCOUNT_ID)
+    fetchMock.mockResolvedValueOnce(json(body, status))
+
+    expect(await single(env, 'twitter', 'example_user', 'oauth')).toMatchObject({ verified: true, method: 'oauth' })
+    expect(await batch(env, 'twitter', 'example_user', 'oauth')).toMatchObject({ verified: true, method: 'oauth' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fresh X sign-in supersedes an earlier missing-account answer', async () => {
+    const { env, store } = makeEnv(lookupConfig)
+    confirmedRecord(store, 'twitter', 'example_user', 0, ACCOUNT_ID)
+    fetchMock.mockResolvedValueOnce(json({ errors: [missing] }, 404))
+    expect(await single(env, 'twitter', 'example_user', 'oauth')).toMatchObject({ verified: false })
+
+    await saveSignIn(env, PUBKEY, { platform: 'twitter', identity: 'example_user', account_id: ACCOUNT_ID }, {
+      event_id: 'cd'.repeat(32), created_at: Math.floor(Date.now() / 1000),
+    })
+
+    expect(await single(env, 'twitter', 'example_user', 'oauth')).toMatchObject({ verified: true, method: 'oauth' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps older or malformed account IDs off the lookup API', async () => {
+    const { env, store } = makeEnv(lookupConfig)
+    confirmedRecord(store, 'twitter', 'older_account')
+    confirmedRecord(store, 'twitter', 'malformed_account', 0, 'not-a-provider-id')
+
+    expect(await single(env, 'twitter', 'older_account', 'oauth')).toMatchObject({ verified: true })
+    expect(await single(env, 'twitter', 'malformed_account', 'oauth')).toMatchObject({ verified: true })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
 
 describe('a sign-in link with no counted sign-in answers signin_expired and the neutral message', () => {
   describe.each(ROUTES)('%s', (_route, check) => {

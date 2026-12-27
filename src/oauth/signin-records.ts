@@ -11,6 +11,7 @@ import { signInIsCurrent } from './signin-lifetime'
 import { signInLinksAreOff } from './signin-switch'
 import { forgetYouTubeHandleLookup } from '../platforms/youtube-handle'
 import { parseYouTubeIdentity } from '../utils/youtube-identity'
+import { rememberXSignIn } from './x-account-status'
 
 /** The event that confirmed a sign-in. */
 export interface Confirmation {
@@ -105,6 +106,7 @@ export async function saveSignIn(env: Bindings, pubkey: string, account: SignedI
       ...(confirmation ? { confirmed: true as const, confirm_event_id: confirmation.event_id, confirm_created_at: confirmation.created_at } : {}),
     })
   }
+  if (account.platform === 'twitter' && account.account_id) await rememberXSignIn(env, account.account_id)
 }
 
 /**

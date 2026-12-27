@@ -128,13 +128,14 @@ type FirstLook = { answer: Promise<VerifyResult> } | { check: PendingCheck } | {
 // the same "Sign in again" for both codes, where the platform offers sign-in.
 // An account gone for the long term answers as an inactive one; neither changes storage.
 function accountChangedAnswer(claim: VerifyClaim, now: number, why: 'moved' | 'inactive' | 'gone'): VerifyResult {
+  const platformName = claim.platform === 'twitter' ? 'X' : 'Bluesky'
   return {
     platform: claim.platform,
     identity: claim.identity,
     verified: false,
     error: why === 'moved'
       ? 'This handle no longer points to the account that signed in, so the link no longer counts.'
-      : 'The account that signed in is no longer active on Bluesky, so the link no longer counts.',
+      : `The account that signed in is no longer active on ${platformName}, so the link no longer counts.`,
     code: 'signin_account_changed',
     checked_at: now,
     cached: false,
@@ -177,9 +178,9 @@ function signedInAnswer(claim: VerifyClaim, oauthResult: OAuthVerification, tidi
   }
 }
 
-// A counted sign-in on a platform other than Bluesky answers without a
-// platform check: it has no other evidence to fall back on, so an account that
-// no longer matches answers that it changed, and spends no platform quota.
+// A counted sign-in on another platform has no other evidence to fall back
+// on. Check the saved account where configured, then use the sign-in record
+// directly rather than checking a proof post.
 async function signInAnswer(
   env: Bindings,
   oauthResult: OAuthVerification,

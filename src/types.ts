@@ -13,6 +13,9 @@ export type Bindings = {
   // OAuth — set via wrangler secret
   TWITTER_CLIENT_ID?: string
   TWITTER_CLIENT_SECRET?: string
+  // App-only token for the optional X account recheck. Separate from OAuth sign-in.
+  TWITTER_ACCOUNT_LOOKUP_TOKEN?: string
+  TWITTER_ACCOUNT_LOOKUP_TTL_SECONDS?: string
   GOOGLE_CLIENT_ID?: string
   GOOGLE_CLIENT_SECRET?: string
   TIKTOK_CLIENT_KEY?: string
