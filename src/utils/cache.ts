@@ -26,8 +26,22 @@ export function nip05CacheKey(name: string, domain: string, pubkey: string): str
   return `nip05|${escapeSegment(name)}@${escapeSegment(domain)}|${pubkey}`
 }
 
+/**
+ * Only the error's kind is safe to log: a storage error's message can carry the
+ * key it failed on, and cache keys hold pubkeys and account identifiers.
+ */
+function errorKind(err: unknown): string {
+  return err instanceof Error ? err.name : typeof err
+}
+
 export async function getCached(kv: KVNamespace, key: string): Promise<CachedResult | null> {
-  const raw = await kv.get(key)
+  let raw: string | null
+  try {
+    raw = await kv.get(key)
+  } catch (err) {
+    console.error('Reading verification cache failed:', errorKind(err))
+    return null
+  }
   if (!raw) return null
   try {
     return JSON.parse(raw) as CachedResult
