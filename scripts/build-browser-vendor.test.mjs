@@ -40,7 +40,8 @@ describe('the built nostr-tools module', () => {
   })
 
   it('exports only what the page uses', () => {
-    expect(Object.keys(tools).sort()).toEqual(['nip46', 'pool', 'pure'])
+    expect(Object.keys(tools).sort()).toEqual(['nip19', 'nip46', 'pool', 'pure'])
+    expect(Object.keys(tools.nip19)).toEqual(['npubEncode'])
     expect(Object.keys(tools.nip46).sort()).toEqual(['BunkerSigner', 'createNostrConnectURI', 'parseBunkerInput'])
     expect(Object.keys(tools.pool)).toEqual(['SimplePool'])
     expect(Object.keys(tools.pure).sort()).toEqual(['generateSecretKey', 'getPublicKey', 'verifyEvent'])
@@ -168,7 +169,7 @@ describe('serving the module', () => {
   it('has every nostr-tools function the landing page calls', async () => {
     const html = await (await worker.fetch('http://localhost/', { headers: { accept: 'text/html' } })).text()
     const tools = await import(pathToFileURL(MODULE_FILE).href)
-    const called = [...new Set([...html.matchAll(/\.(nip46|pure)\.(\w+)/g)].map(m => m[0].slice(1)))]
+    const called = [...new Set([...html.matchAll(/\.(nip19|nip46|pure)\.(\w+)/g)].map(m => m[0].slice(1)))]
     expect(called.length).toBeGreaterThan(0)
     for (const name of called) {
       const [group, fn] = name.split('.')

@@ -326,6 +326,14 @@ ${PAGE_STYLES}
             ${proofPlatformOptions}
             ${flags.instagramOAuthEnabled ? '<option hidden disabled value="instagram">Instagram (sign-in only)</option>' : ''}
           </select>
+          <div id="proof-post" hidden>
+            <label for="proof-post-text" class="field-label">Suggested proof post</label>
+            <label><input id="proof-invite" type="checkbox" checked> Include a Divine invitation and my profile link</label>
+            <textarea id="proof-post-text" class="field-input" rows="12" readonly style="field-sizing:content;resize:vertical;"></textarea>
+            <button id="copy-proof-post" class="verify-btn" type="button">Copy proof post</button>
+            <p class="field-help">Edit it before posting. Keep the full public key on the last line.</p>
+            <div id="proof-copy-status" class="status-row" role="status"></div>
+          </div>
           <label for="proof-identity-input" class="field-label">Your account name on that platform</label>
           <input id="proof-identity-input" class="field-input" type="text" placeholder="e.g. octocat or example.bsky.social">
           <label id="proof-label" for="proof-proof-input" class="field-label">Post link or proof ID</label>
@@ -504,6 +512,51 @@ ${SHARED_PAGE_SCRIPT}
       }
     }
 
+    // A key from a return URL alone cannot identify the person writing a post.
+    function proofPostKey() {
+      if (!activeSigner || !activeSignerSource ||
+          document.getElementById('proof-platform-select').value === 'instagram' ||
+          document.getElementById('verify-pubkey-input').value !== signerPubkeyHex) return null;
+      return signerPubkeyHex;
+    }
+
+    async function updateProofPost() {
+      const panel = document.getElementById('proof-post');
+      const text = document.getElementById('proof-post-text');
+      panel.hidden = true;
+      text.value = '';
+      clearStatus('proof-copy-status');
+      const pubkey = proofPostKey();
+      if (!pubkey) return;
+      try {
+        const tools = await loadNostrTools();
+        if (pubkey !== proofPostKey()) return;
+        const npub = tools.nip19.npubEncode(pubkey);
+        const invitation = document.getElementById('proof-invite').checked
+          ? "I'm on Divine, bringing back six-second loops made by real people.\\n\\nhttps://divine.video/profile/" + npub + '\\n\\n'
+          : '';
+        // A service may shorten the link, so also include the full key in text.
+        text.value = invitation + 'My Divine public key is ' + npub;
+        panel.hidden = false;
+      } catch {
+        // A failed optional preview must leave manual posting and sign-in usable.
+      }
+    }
+
+    async function copyProofPost() {
+      const text = document.getElementById('proof-post-text');
+      if (!proofPostKey() || !text.value) return;
+      const post = text.value;
+      try {
+        await navigator.clipboard.writeText(post);
+        if (text.value === post) setStatus('proof-copy-status', 'Proof post copied.', 'ok');
+      } catch {
+        if (text.value !== post) return;
+        text.select();
+        setStatus('proof-copy-status', 'Copy the selected text manually.', 'error');
+      }
+    }
+
     async function activateSigner(signer, source, successMessage) {
       const pubkey = String(await signer.getPublicKey()).toLowerCase();
       if (!/^[0-9a-f]{64}$/i.test(pubkey)) {
@@ -515,6 +568,7 @@ ${SHARED_PAGE_SCRIPT}
       signerPubkeyHex = pubkey;
       setAccountInputValue(pubkey);
       updateSignerSummary();
+      updateProofPost();
       if (previousSigner && previousSigner !== signer) {
         await maybeCloseSigner(previousSigner);
       }
@@ -2269,6 +2323,9 @@ ${SHARED_PAGE_SCRIPT}
     document.getElementById('copy-nostr-connect-btn').addEventListener('click', copyNostrConnectUri);
     document.getElementById('cancel-nostr-connect-btn').addEventListener('click', cancelNostrConnect);
     document.getElementById('oauth-platform-select').addEventListener('change', updateOAuthInputs);
+    document.getElementById('proof-invite').addEventListener('change', updateProofPost);
+    document.getElementById('proof-platform-select').addEventListener('change', updateProofPost);
+    document.getElementById('copy-proof-post').addEventListener('click', copyProofPost);
     document.getElementById('proof-platform-select').addEventListener('change', updateProofInputs);
     document.getElementById('oauth-start-btn').addEventListener('click', startOAuthVerification);
     document.getElementById('proof-verify-btn').addEventListener('click', verifySingleHere);
