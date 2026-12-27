@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reserveChecks } from './rate-limit'
+import { checkRateLimit, RATE_LIMITS, reserveChecks } from './rate-limit'
+import worker from '../index'
+import type { Bindings } from '../types'
 
 const PK_A = 'a'.repeat(64)
 const PK_B = 'b'.repeat(64)
@@ -306,5 +308,87 @@ describe('reserveChecks', () => {
     const { refusals } = await reserveChecks(kv, [{ pubkey: PK_A, platform: 'github' }], ADDRESS)
 
     expect(refusals).toEqual([{ counter: 'address', unreadable: true }])
+  })
+})
+
+describe('checkRateLimit', () => {
+  const ipKey = () => `rl:ip:${ADDRESS}:${WINDOW}`
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(MINUTE_START + 30_000)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it('allows requests under the limit and increments the counter', async () => {
+    const { kv, store, put } = fakeKv({ [ipKey()]: '2' })
+
+    const res = await checkRateLimit(kv, RATE_LIMITS.ip, ADDRESS)
+
+    expect(res).toEqual({ allowed: true, remaining: RATE_LIMITS.ip.limit - 3 })
+    expect(store.get(ipKey())).toBe('3')
+    expect(put).toHaveBeenCalledWith(ipKey(), '3', { expirationTtl: 120 })
+  })
+
+  it('refuses requests at the limit without writing to KV', async () => {
+    const { kv, put } = fakeKv({ [ipKey()]: String(RATE_LIMITS.ip.limit) })
+
+    const res = await checkRateLimit(kv, RATE_LIMITS.ip, ADDRESS)
+
+    expect(res).toEqual({ allowed: false, remaining: 0 })
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('still allows the request when saving the counter fails, without logging the address or error text', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { kv, put } = fakeKv({ [ipKey()]: '1' })
+    put.mockRejectedValue(new Error(`KV PUT failed: 429 Too Many Requests ${ipKey()}`))
+
+    const res = await checkRateLimit(kv, RATE_LIMITS.ip, ADDRESS)
+
+    expect(res).toEqual({ allowed: true, remaining: RATE_LIMITS.ip.limit - 2 })
+    expect(errorSpy).toHaveBeenCalledWith('Saving a rate limit failed:', RATE_LIMITS.ip.prefix, 'Error')
+    const logged = JSON.stringify(errorSpy.mock.calls)
+    expect(logged).not.toContain(ADDRESS)
+    expect(logged).not.toContain('429 Too Many Requests')
+  })
+
+  it('rejects when reading the counter fails', async () => {
+    const { kv, get, put } = fakeKv()
+    get.mockRejectedValue(new Error('kv down'))
+
+    await expect(checkRateLimit(kv, RATE_LIMITS.ip, ADDRESS)).rejects.toThrow('kv down')
+    expect(put).not.toHaveBeenCalled()
+  })
+
+  it('does not turn a rate-limit write failure into a 500 on routes sharing the IP counter', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const kv = {
+      get: vi.fn(async () => null),
+      put: vi.fn(async () => {
+        throw new Error(`KV PUT failed: 429 Too Many Requests rl:ip:${ADDRESS}:${WINDOW}`)
+      }),
+      delete: vi.fn(async () => {}),
+      list: vi.fn(async () => ({ keys: [], list_complete: true, caches_used: 0 })),
+    } as unknown as KVNamespace
+    const env = { CACHE_KV: fakeKv().kv, RATE_LIMIT_KV: kv } as unknown as Bindings
+    const headers = { 'cf-connecting-ip': ADDRESS, 'Content-Type': 'application/json' }
+
+    const responses = await Promise.all([
+      worker.fetch(new Request('https://verifier.divine.video/verify', { method: 'POST', headers, body: '{}' }), env),
+      worker.fetch(new Request('https://verifier.divine.video/auth/confirm', { method: 'POST', headers, body: '{}' }), env),
+      worker.fetch(new Request('https://verifier.divine.video/auth/bluesky/start', { method: 'POST', headers, body: '{}' }), env),
+      worker.fetch(new Request('https://verifier.divine.video/nip05/verify', { headers: { 'cf-connecting-ip': ADDRESS } }), env),
+    ])
+
+    for (const res of responses) {
+      expect(res.status).toBe(400)
+    }
+    expect(errorSpy).toHaveBeenCalledTimes(4)
+    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(ADDRESS)
   })
 })

@@ -8,8 +8,8 @@ interface RateLimitConfig {
 export const RATE_LIMITS = {
   ip: { limit: 60, prefix: 'rl:ip' } as RateLimitConfig,
   // The Confirmation access lookup's own per-IP count, apart from `ip`. Apps make the
-  // lookup in the background, so sharing `ip` would let it and a sign-in tap write the
-  // same key in one second, which can fail the sign-in (#195).
+  // lookup in the background, so keeping its budget separate prevents background lookups
+  // from spending or colliding with sign-in taps.
   access: { limit: 60, prefix: 'rl:access' } as RateLimitConfig,
   // Counted per check, unlike `ip`, because one request can make many checks.
   // 20 lets one full list of linked accounts be checked from one address.
@@ -43,7 +43,11 @@ export async function checkRateLimit(
     return { allowed: false, remaining: 0 }
   }
 
-  await kv.put(key, String(current + 1), { expirationTtl: WINDOW_SECONDS * 2 })
+  try {
+    await kv.put(key, String(current + 1), { expirationTtl: WINDOW_SECONDS * 2 })
+  } catch (err) {
+    console.error('Saving a rate limit failed:', config.prefix, errorKind(err))
+  }
   return { allowed: true, remaining: config.limit - current - 1 }
 }
 
