@@ -331,7 +331,7 @@ ${PAGE_STYLES}
             <label><input id="proof-invite" type="checkbox" checked> Include a Divine invitation and my profile link</label>
             <textarea id="proof-post-text" class="field-input" rows="12" readonly style="field-sizing:content;resize:vertical;"></textarea>
             <button id="copy-proof-post" class="verify-btn" type="button">Copy proof post</button>
-            <p class="field-help">Edit it before posting. Keep the full public key on the last line.</p>
+            <p class="field-help">You can edit it after pasting. Keep the full public key on the last line.</p>
             <div id="proof-copy-status" class="status-row" role="status"></div>
           </div>
           <label for="proof-identity-input" class="field-label">Your account name on that platform</label>
@@ -513,9 +513,12 @@ ${SHARED_PAGE_SCRIPT}
     }
 
     // A key from a return URL alone cannot identify the person writing a post.
+    // A returned sign-in already proved the account, so keep the preview hidden until another platform is picked.
     function proofPostKey() {
+      const proofInput = document.getElementById('proof-proof-input');
       if (!activeSigner || !activeSignerSource ||
           document.getElementById('proof-platform-select').value === 'instagram' ||
+          (proofInput && (proofInput.value || '').trim() === 'oauth') ||
           document.getElementById('verify-pubkey-input').value !== signerPubkeyHex) return null;
       return signerPubkeyHex;
     }
@@ -1840,10 +1843,10 @@ ${SHARED_PAGE_SCRIPT}
       const proofProofEl = document.getElementById('proof-proof-input');
       if (proofPlatformEl && proofIdentityEl) {
         proofPlatformEl.value = pending.platform;
-        // Setting the value does not fire 'change', so update the labels here.
-        updateProofInputs();
         proofIdentityEl.value = pending.identity;
         if (proofProofEl) proofProofEl.value = 'oauth';
+        // Setting the value does not fire 'change', so update the labels here.
+        updateProofInputs();
         clearSignInFillOnPlatformChange(proofPlatformEl, proofIdentityEl, proofProofEl, pending.platform, pending.identity);
       }
       const label = SIGN_IN_LABELS[pending.platform] || pending.platform;
@@ -1946,7 +1949,10 @@ ${SHARED_PAGE_SCRIPT}
       const onChange = () => {
         if (platformEl.value === platform) return;
         if (identityEl.value === identity) identityEl.value = '';
-        if (proofEl && proofEl.value === 'oauth') proofEl.value = '';
+        if (proofEl && proofEl.value === 'oauth') {
+          proofEl.value = '';
+          updateProofPost();
+        }
         platformEl.removeEventListener('change', onChange);
       };
       platformEl.addEventListener('change', onChange);

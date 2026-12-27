@@ -15,10 +15,24 @@ async function page(load = async () => tools) {
   expect(end).toBeGreaterThan(start)
   const accountSetter = html.slice(html.indexOf('function setAccountInputValue(value)'), html.indexOf('function inferLoginQueryPubkey(params)'))
   const proofInputs = html.slice(html.indexOf('function updateProofInputs()'), html.indexOf('function tryMakeUrl(input)'))
+  const clearSignIn = html.slice(
+    html.indexOf('function clearSignInFillOnPlatformChange('),
+    html.indexOf("// Shown instead of publishing when the current list couldn't be read"),
+  )
   const panel = { hidden: true }
   const text = { value: '', select: vi.fn() }
   const account = { value: key }
-  const platform = { value: 'tiktok' }
+  const platformListeners: Record<string, Array<() => void>> = {}
+  const platform = {
+    value: 'tiktok',
+    addEventListener(type: string, fn: () => void) { (platformListeners[type] ??= []).push(fn) },
+    removeEventListener(type: string, fn: () => void) {
+      platformListeners[type] = (platformListeners[type] ?? []).filter(f => f !== fn)
+    },
+    dispatchChange() { [...(platformListeners.change ?? [])].forEach(fn => fn()) },
+  }
+  const identity = { value: '' }
+  const proof = { value: '' }
   const invite = { checked: true }
   const fields: Record<string, unknown> = {
     'proof-post': panel,
@@ -26,21 +40,22 @@ async function page(load = async () => tools) {
     'verify-pubkey-input': account,
     'proof-platform-select': platform,
     'proof-invite': invite,
-    'proof-identity-input': {},
+    'proof-identity-input': identity,
     'proof-label': {},
-    'proof-proof-input': {},
+    'proof-proof-input': proof,
     'proof-helper': {},
   }
   for (const id of [...Object.keys(fields), 'copy-proof-post']) expect(html).toContain('id="' + id + '"')
   expect(html).toContain("getElementById('copy-proof-post').addEventListener('click', copyProofPost)")
   const writeText = vi.fn()
   const create = new Function('document', 'navigator', 'loadNostrTools', 'setStatus', 'clearStatus', 'signerPubkeyHex',
-    'activeSigner', 'activeSignerSource', html.slice(start, end) + accountSetter + proofInputs + '\nreturn {updateProofPost, copyProofPost, setAccountInputValue, updateProofInputs}')
+    'activeSigner', 'activeSignerSource', 'BLUESKY_LINKS_OFF', html.slice(start, end) + accountSetter + proofInputs + clearSignIn +
+    '\nreturn {updateProofPost, copyProofPost, setAccountInputValue, updateProofInputs, clearSignInFillOnPlatformChange}')
   const bind = (signedIn = true) => create(
     { getElementById: (id: string) => fields[id] }, { clipboard: { writeText } }, load,
-    vi.fn(), vi.fn(), key, signedIn ? {} : null, signedIn ? 'browser' : null,
+    vi.fn(), vi.fn(), key, signedIn ? {} : null, signedIn ? 'browser' : null, false,
   )
-  return { panel, account, platform, invite, text, writeText, bind }
+  return { panel, account, platform, identity, proof, invite, text, writeText, bind }
 }
 
 describe('Suggested proof post', () => {
@@ -99,6 +114,33 @@ describe('Suggested proof post', () => {
     await pending
     expect(h.text.value).toBe('')
     expect(h.panel.hidden).toBe(true)
+  })
+
+  it('keeps the preview hidden for a returned non-Instagram sign-in until another platform is picked', async () => {
+    const h = await page()
+    const signed = h.bind()
+    // Page startup registers updateProofInputs before showWaitingSignIn adds clearSignInFillOnPlatformChange.
+    h.platform.addEventListener('change', signed.updateProofInputs)
+    h.platform.value = 'bluesky'
+    h.identity.value = 'alice.bsky.social'
+    h.proof.value = 'oauth'
+    signed.updateProofInputs()
+    signed.clearSignInFillOnPlatformChange(h.platform, h.identity, h.proof, 'bluesky', 'alice.bsky.social')
+    // Reattaching the signer sets the account input while the returned sign-in is waiting for Publish.
+    signed.setAccountInputValue(key)
+    await signed.updateProofPost()
+    expect(h.panel.hidden).toBe(true)
+    expect(h.text.value).toBe('')
+    await signed.copyProofPost()
+    expect(h.writeText).not.toHaveBeenCalled()
+
+    // Switching to another platform clears the sign-in fill and restores the preview.
+    h.platform.value = 'github'
+    h.platform.dispatchChange()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(h.proof.value).toBe('')
+    expect(h.panel.hidden).toBe(false)
+    expect(h.text.value).toContain(hexToNpub(key))
   })
 
   it('allows manual verification if the browser module fails', async () => {

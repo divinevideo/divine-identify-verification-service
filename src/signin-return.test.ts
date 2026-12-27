@@ -36,7 +36,7 @@ function scriptBetween(html: string, from: string, to: string): string {
 // than a copy of it.
 async function loadReturnHandler() {
   const source = scriptBetween(await pageHtml(), 'const PENDING_SIGN_IN_KEY', "// Shown instead of publishing when the current list couldn't be read")
-  const deps = ['window', 'localStorage', 'fetch', 'setStatus', 'clearStatus', 'document', 'updateProofInputs', 'activeSigner', 'activateSigner', 'createBrowserSigner', 'isBrowserSignerAvailable']
+  const deps = ['window', 'localStorage', 'fetch', 'setStatus', 'clearStatus', 'document', 'updateProofInputs', 'updateProofPost', 'activeSigner', 'activateSigner', 'createBrowserSigner', 'isBrowserSignerAvailable']
   return (env: Record<string, unknown>) =>
     new Function(...deps, `${source}\nreturn { handleOAuthCallbackMessage, resumeWaitingSignIn, rememberPendingSignIn, newSignInNonce, readPendingSignIn };`)(...deps.map(d => env[d]))
 }
@@ -205,6 +205,7 @@ function returnHarness(opts: { search: string, hash?: string, pending?: unknown,
     clearStatus: (id: string) => { if (fields[id]) fields[id].hidden = true },
     document: doc,
     updateProofInputs: () => { labelUpdates.push(fields['proof-platform-select'].value) },
+    updateProofPost: () => {},
     // No signer is connected yet on a fresh page load.
     activeSigner: null,
     activateSigner: async (_signer: unknown, source: string) => { activated.push({ source, hash: location.hash }) },
