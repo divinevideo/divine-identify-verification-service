@@ -314,13 +314,13 @@ ${PAGE_STYLES}
 
       <span class="step-pill verify-step-gap">Step 2</span>
       <h3 style="margin-top:0;">Link your account.${noSignIn ? '' : ' Pick one.'}</h3>
-      <!-- Post first while Quick Connect covers only Bluesky: a post works for
-           every platform. Revisit the order as other sign-ins turn on. -->
       <div class="verify-step-grid">
         <div class="verify-card" id="link-with-post">
           <span class="step-pill">Link with a post</span>
           <h4>Link with a post</h4>
-          <p style="margin-bottom:0.75rem;">Works for every platform. Post your npub publicly on the account you want to link, then paste the link to that post here.</p>
+          <p style="margin-bottom:0.75rem;">${flags.instagramOAuthEnabled
+            ? 'For Instagram, use <a href="#quick-connect">Quick Connect</a>. For platforms in the list below, post your npub publicly and paste the link here.'
+            : 'Works for every platform. Post your npub publicly on the account you want to link, then paste the link to that post here.'}</p>
           <label for="proof-platform-select" class="field-label">Platform</label>
           <select id="proof-platform-select" class="field-select">
             ${proofPlatformOptions}
