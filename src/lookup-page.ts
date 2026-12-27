@@ -8,14 +8,15 @@ import { SHARED_PAGE_SCRIPT } from './page-script-shared'
 export interface LookupPageOptions {
   origin: string
   nonce: string
+  hasDiscord?: boolean
   hasYouTube: boolean
   hasTikTok: boolean
   instagramOAuthEnabled?: boolean
 }
 
 export function renderLookupPage(opts: LookupPageOptions): string {
-  const { origin, nonce, hasYouTube, hasTikTok } = opts
-  const extraLookupPlatforms = (hasYouTube ? ",'youtube'" : '') + (hasTikTok ? ",'tiktok'" : '') + (opts.instagramOAuthEnabled ? ",'instagram'" : '')
+  const { origin, nonce, hasDiscord, hasYouTube, hasTikTok } = opts
+  const extraLookupPlatforms = (hasDiscord ? ",'discord'" : '') + (hasYouTube ? ",'youtube'" : '') + (hasTikTok ? ",'tiktok'" : '') + (opts.instagramOAuthEnabled ? ",'instagram'" : '')
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -191,7 +192,7 @@ ${SHARED_PAGE_SCRIPT}
           const [platform, ...rest] = tag[1].split(':');
           const identity = rest.join(':');
           return { platform, identity, proof: tag[2], pubkey };
-        }).filter(c => ['github','twitter','mastodon','telegram','bluesky','discord'${extraLookupPlatforms}].includes(c.platform));
+        }).filter(c => ['github','twitter','mastodon','telegram','bluesky'${extraLookupPlatforms}].includes(c.platform));
 
         if (claims.length === 0) {
           showStatus('Profile has identity tags but none for supported platforms.', 'error');

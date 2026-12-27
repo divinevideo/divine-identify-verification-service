@@ -175,6 +175,11 @@ function oauthDocsSection(html: string): string {
   return html.slice(start, html.indexOf('</section>', start))
 }
 
+// Bluesky sign-in needs OAUTH_REDIRECT_BASE for its client metadata and callback.
+const blueskySignInConfig = {
+  OAUTH_REDIRECT_BASE: 'https://verifier.divine.video',
+}
+
 // Twitter sign-in needs all three: the start step uses the client ID and
 // redirect base, and the callback's token exchange also needs the secret.
 const twitterOAuthConfig = {
@@ -192,18 +197,105 @@ const youtubeSignInConfig = {
   OAUTH_REDIRECT_BASE: 'https://verifier.divine.video',
 }
 
+describe('verifier page agrees with GET /platforms (#168)', () => {
+  type PlatformsJson = { platforms: Record<string, { supported: boolean; oauth?: boolean; proof_post?: boolean }> }
+
+  async function platformsJson(env: Record<string, unknown>): Promise<PlatformsJson['platforms']> {
+    const res = await worker.fetch(new Request('https://verifier.divine.video/platforms'), env as never)
+    expect(res.status).toBe(200)
+    return ((await res.json()) as PlatformsJson).platforms
+  }
+
+  function optionValues(selectHtml: string): string[] {
+    return [...selectHtml.matchAll(/<option(?![^>]*\bdisabled\b)[^>]*value="([^"]+)"/g)].map(m => m[1])
+  }
+
+  const CONFIGS: Array<[string, Record<string, unknown>]> = [
+    ['nothing configured', {}],
+    ['only OAUTH_REDIRECT_BASE (Bluesky sign-in ready)', { OAUTH_REDIRECT_BASE: 'https://verifier.divine.video' }],
+    ['only DISCORD_BOT_TOKEN', { DISCORD_BOT_TOKEN: 'bot-token' }],
+    ['only YOUTUBE_API_KEY', { YOUTUBE_API_KEY: 'yt-key' }],
+    ['Twitter + Bluesky + Discord', { ...twitterOAuthConfig, DISCORD_BOT_TOKEN: 'bot-token' }],
+    ['YouTube sign-in without OAUTH_REDIRECT_BASE', { YOUTUBE_API_KEY: 'yt-key', GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' }],
+    ['all platforms and sign-ins configured', {
+      ...twitterOAuthConfig,
+      ...youtubeSignInConfig,
+      DISCORD_BOT_TOKEN: 'bot-token',
+      TIKTOK_CLIENT_KEY: 'k',
+      TIKTOK_CLIENT_SECRET: 's',
+      TIKTOK_OAUTH_ENABLED: 'true',
+      INSTAGRAM_OAUTH_ENABLED: 'true',
+      INSTAGRAM_CLIENT_ID: 'ig-id',
+      INSTAGRAM_CLIENT_SECRET: 'ig-secret',
+      SIGNIN_CONFIRMATION: 'required',
+    }],
+    ['Bluesky sign-in switched off with redirect base set', { OAUTH_REDIRECT_BASE: 'https://verifier.divine.video', SIGNIN_LINKS_OFF: 'bluesky' }],
+  ]
+
+  it.each(CONFIGS)('offers the exact same platforms and sign-ins as GET /platforms (%s)', async (_label, env) => {
+    const api = await platformsJson(env)
+    const html = await homeHtml('https://verifier.divine.video/', env)
+
+    const expectedProof = Object.entries(api)
+      .filter(([, info]) => info.supported && info.proof_post !== false)
+      .map(([name]) => name)
+      .sort()
+    const expectedOAuth = Object.entries(api)
+      .filter(([, info]) => info.oauth === true)
+      .map(([name]) => name)
+      .sort()
+
+    expect(optionValues(sliceSelect(html, 'proof-platform-select')).sort()).toEqual(expectedProof)
+    expect(optionValues(sliceSelect(html, 'oauth-platform-select')).sort()).toEqual(expectedOAuth)
+
+    const expectedPills = Object.fromEntries(
+      Object.entries(api)
+        .filter(([, info]) => info.supported)
+        .map(([name, info]) => [name, info.oauth ? 'quick-connect' : 'link-with-post']),
+    )
+    expect(pillTargets(html)).toEqual(expectedPills)
+  })
+
+  it('omits Discord from pills, proof picker, and copy when DISCORD_BOT_TOKEN is unset', async () => {
+    const html = await homeHtml('https://verifier.divine.video/', { OAUTH_REDIRECT_BASE: 'https://verifier.divine.video' })
+    expect(sliceSelect(html, 'proof-platform-select')).not.toContain('value="discord"')
+    expect(pillTargets(html).discord).toBeUndefined()
+    expect(html).not.toContain('Discord, and TikTok')
+    expect(html).toContain('For Twitter, GitHub, Mastodon, Telegram, and TikTok, post your npub there, then paste the link to that post.')
+  })
+
+  it('offers Discord proof posts once DISCORD_BOT_TOKEN is set', async () => {
+    const html = await homeHtml('https://verifier.divine.video/', {
+      OAUTH_REDIRECT_BASE: 'https://verifier.divine.video',
+      DISCORD_BOT_TOKEN: 'bot-token',
+    })
+    expect(sliceSelect(html, 'proof-platform-select')).toContain('value="discord"')
+    expect(pillTargets(html).discord).toBe('link-with-post')
+    expect(html).toContain('For Twitter, GitHub, Mastodon, Telegram, Discord, and TikTok, post your npub there, then paste the link to that post.')
+  })
+
+  it('does not offer Bluesky sign-in on / or /docs without OAUTH_REDIRECT_BASE', async () => {
+    const html = await homeHtml('https://verifier.divine.video/', {})
+    const docs = await docsHtml('https://verifier.divine.video/', {})
+    expect(sliceSelect(html, 'oauth-platform-select')).not.toContain('value="bluesky"')
+    expect(pillTargets(html).bluesky).toBe('link-with-post')
+    expect(platformTableRow(docs, 'bluesky')).toContain('<td>No</td>')
+    expect(docs).toContain('OAuth Verification (none right now)')
+  })
+})
+
 describe('verifier youtube sign-in gating', () => {
   const youtubeKeyOnly = { YOUTUBE_API_KEY: 'test-api-key' }
 
   it('offers YouTube only as a post link when just its API key is set', async () => {
-    const html = await homeHtml('https://verifier.divine.video/', youtubeKeyOnly)
-    const docs = await docsHtml('https://verifier.divine.video/', youtubeKeyOnly)
+    const html = await homeHtml('https://verifier.divine.video/', { ...blueskySignInConfig, ...youtubeKeyOnly })
+    const docs = await docsHtml('https://verifier.divine.video/', { ...blueskySignInConfig, ...youtubeKeyOnly })
     expect(sliceSelect(html, 'oauth-platform-select')).not.toContain('value="youtube"')
     expect(sliceSelect(html, 'proof-platform-select')).toContain('value="youtube"')
     expect(pillTargets(html).youtube).toBe('link-with-post')
     expect(platformTableRow(docs, 'youtube')).toContain('<td>No</td>')
     expect(oauthDocsSection(docs)).not.toContain('/auth/youtube/')
-    expect(html).toContain('For Bluesky, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, Discord, YouTube, and TikTok, post your npub there, then paste the link to that post.')
+    expect(html).toContain('For Bluesky, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, YouTube, and TikTok, post your npub there, then paste the link to that post.')
   })
 
   it('offers YouTube sign-in when it is fully configured', async () => {
@@ -213,7 +305,7 @@ describe('verifier youtube sign-in gating', () => {
     expect(pillTargets(html).youtube).toBe('quick-connect')
     expect(platformTableRow(docs, 'youtube')).toContain('<td>Yes</td>')
     expect(oauthDocsSection(docs)).toContain('POST https://verifier.divine.video/auth/youtube/start  {"pubkey":"hex64","start_check":"…"}')
-    expect(html).toContain('For Bluesky and YouTube, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, Discord, and TikTok, post your npub there, then paste the link to that post.')
+    expect(html).toContain('For Bluesky and YouTube, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, and TikTok, post your npub there, then paste the link to that post.')
   })
 
   it.each(Object.keys(youtubeSignInConfig).filter(key => key !== 'YOUTUBE_API_KEY'))('keeps YouTube sign-in hidden without %s', async (missing) => {
@@ -395,7 +487,7 @@ describe('verifier Bluesky sign-in shutoff', () => {
   })
 
   it('offers Bluesky sign-in again when its switch is cleared', async () => {
-    expect(sliceSelect(await homeHtml(), 'oauth-platform-select')).toContain('value="bluesky"')
+    expect(sliceSelect(await homeHtml('https://verifier.divine.video/', blueskySignInConfig), 'oauth-platform-select')).toContain('value="bluesky"')
   })
 
   it('does not advertise switched-off Bluesky OAuth in the docs table', async () => {
@@ -431,12 +523,15 @@ describe('verifier Bluesky sign-in shutoff', () => {
     expect(html).toContain('Pick one.')
   })
 
-  it('the Bluesky proof helper does not mention login while Bluesky sign-in links are switched off', async () => {
+  it('the Bluesky proof helper does not mention login while Bluesky sign-in is unavailable', async () => {
     // Both helper texts live in the page script; the flag picks one.
-    const off = await homeHtml('https://verifier.divine.video/', { SIGNIN_LINKS_OFF: 'bluesky' })
-    expect(off).toContain('const BLUESKY_LINKS_OFF = true;')
-    expect(await homeHtml()).toContain('const BLUESKY_LINKS_OFF = false;')
-    expect(off).toContain('helper.textContent = BLUESKY_LINKS_OFF\n          ? \'Bluesky can verify by identity-link record, even without a post ID.\'\n          : \'Bluesky can verify by login or')
+    const off = await homeHtml('https://verifier.divine.video/', { ...blueskySignInConfig, SIGNIN_LINKS_OFF: 'bluesky' })
+    const unconfigured = await homeHtml()
+    const on = await homeHtml('https://verifier.divine.video/', blueskySignInConfig)
+    expect(off).toContain('const BLUESKY_OAUTH_ENABLED = false;')
+    expect(unconfigured).toContain('const BLUESKY_OAUTH_ENABLED = false;')
+    expect(on).toContain('const BLUESKY_OAUTH_ENABLED = true;')
+    expect(off).toContain("helper.textContent = BLUESKY_OAUTH_ENABLED\n          ? 'Bluesky can verify by login or identity-link record, even without a post ID.'\n          : 'Bluesky can verify by identity-link record, even without a post ID.';")
   })
 
   it('/docs names no sign-in platform as none right now', async () => {
@@ -461,8 +556,8 @@ describe('verifier Bluesky sign-in shutoff', () => {
     expect(html).not.toContain('"handle":"example.bsky.social"')
   })
 
-  it('/docs by default keeps the Bluesky example and intro', async () => {
-    const html = await docsHtml()
+  it('/docs keeps the Bluesky example and intro when Bluesky sign-in is configured', async () => {
+    const html = await docsHtml('https://verifier.divine.video/', blueskySignInConfig)
     expect(html).toContain('POST https://verifier.divine.video/auth/bluesky/start')
     expect(html).toContain('Users can verify by logging in instead of posting a proof.')
   })
@@ -470,7 +565,7 @@ describe('verifier Bluesky sign-in shutoff', () => {
 
 describe('verifier twitter oauth gating', () => {
   it('hides Twitter from the sign-in picker when Twitter sign-in is not configured', async () => {
-    const oauthSelect = sliceSelect(await homeHtml(), 'oauth-platform-select')
+    const oauthSelect = sliceSelect(await homeHtml('https://verifier.divine.video/', blueskySignInConfig), 'oauth-platform-select')
     expect(oauthSelect).not.toContain('value="twitter"')
     expect(oauthSelect).toContain('value="bluesky"')
   })
@@ -504,7 +599,7 @@ describe('verifier twitter oauth gating', () => {
       OAUTH_REDIRECT_BASE: 'https://verifier.divine.video',
       TIKTOK_OAUTH_ENABLED: 'true',
     })
-    expect(html).toContain('For Twitter, GitHub, Mastodon, Telegram, and Discord, post your npub there')
+    expect(html).toContain('For Twitter, GitHub, Mastodon, and Telegram, post your npub there')
   })
 
   it('tells people in the sign-in card which platforms use a post link instead', async () => {
@@ -515,8 +610,8 @@ describe('verifier twitter oauth gating', () => {
       expect(end).toBeGreaterThan(start)
       return html.slice(start, end)
     }
-    expect(card(await homeHtml())).toContain('For Twitter, GitHub, Mastodon, Telegram, Discord, and TikTok, <a href="#link-with-post">link with a post instead</a>.')
-    expect(card(await homeHtml('https://verifier.divine.video/', twitterOAuthConfig))).toContain('For GitHub, Mastodon, Telegram, Discord, and TikTok, <a href="#link-with-post">link with a post instead</a>.')
+    expect(card(await homeHtml('https://verifier.divine.video/', blueskySignInConfig))).toContain('For Twitter, GitHub, Mastodon, Telegram, and TikTok, <a href="#link-with-post">link with a post instead</a>.')
+    expect(card(await homeHtml('https://verifier.divine.video/', twitterOAuthConfig))).toContain('For GitHub, Mastodon, Telegram, and TikTok, <a href="#link-with-post">link with a post instead</a>.')
   })
 
   it('reads the post-link hint before the picker and ties it to the picker for screen readers', async () => {
@@ -533,7 +628,7 @@ describe('verifier twitter oauth gating', () => {
   })
 
   it('leaves Twitter out of the sign-in API docs when it is not configured', async () => {
-    const html = await docsHtml()
+    const html = await docsHtml('https://verifier.divine.video/', blueskySignInConfig)
     const docs = oauthDocsSection(html)
     expect(docs).toContain('<h2>OAuth Verification (Bluesky)</h2>')
     expect(docs).not.toContain('/auth/twitter/')
@@ -642,6 +737,14 @@ describe('the two ways to link an account', () => {
     expect(pillTargets(await homeHtml())).toEqual({
       twitter: 'link-with-post',
       github: 'link-with-post',
+      bluesky: 'link-with-post',
+      mastodon: 'link-with-post',
+      telegram: 'link-with-post',
+      tiktok: 'link-with-post',
+    })
+    expect(pillTargets(await homeHtml('https://verifier.divine.video/', { ...blueskySignInConfig, DISCORD_BOT_TOKEN: 'bot-token' }))).toEqual({
+      twitter: 'link-with-post',
+      github: 'link-with-post',
       bluesky: 'quick-connect',
       mastodon: 'link-with-post',
       telegram: 'link-with-post',
@@ -672,7 +775,7 @@ describe('the two ways to link an account', () => {
   })
 
   it('names the platform and the way to link it for screen readers', async () => {
-    const html = await homeHtml()
+    const html = await homeHtml('https://verifier.divine.video/', blueskySignInConfig)
     expect(html).toContain('<a class="platform-pill" href="#quick-connect" data-platform="bluesky" aria-label="Link Bluesky by signing in">')
     expect(html).toContain('<a class="platform-pill" href="#link-with-post" data-platform="twitter" aria-label="Link Twitter / X with a post">')
   })
@@ -686,7 +789,7 @@ describe('the two ways to link an account', () => {
   // The two choices sit under the Step 2 heading, so screen-reader heading
   // navigation reads them as part of that step.
   it('titles both choices one level below the Step 2 heading', async () => {
-    const html = await homeHtml()
+    const html = await homeHtml('https://verifier.divine.video/', blueskySignInConfig)
     expect(between(html, 'Link your account. Pick one.', 'id="link-with-post"')).toContain('</h3>')
     expect(postCard(html)).toContain('<h4>Link with a post</h4>')
     expect(quickConnectCard(html)).toContain('<h4>Sign in, no posting</h4>')
@@ -734,8 +837,8 @@ describe('the two ways to link an account', () => {
   })
 
   it.each([
-    ['by default', {}, 'For Bluesky, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, Discord, and TikTok, post your npub there, then paste the link to that post.'],
-    ['with Twitter sign-in set up', twitterOAuthConfig, 'For Twitter/X and Bluesky, sign in to it from this page. For GitHub, Mastodon, Telegram, Discord, and TikTok, post your npub there, then paste the link to that post.'],
+    ['with Bluesky sign-in set up', blueskySignInConfig, 'For Bluesky, sign in to it from this page. For Twitter, GitHub, Mastodon, Telegram, and TikTok, post your npub there, then paste the link to that post.'],
+    ['with Twitter sign-in set up', twitterOAuthConfig, 'For Twitter/X and Bluesky, sign in to it from this page. For GitHub, Mastodon, Telegram, and TikTok, post your npub there, then paste the link to that post.'],
   ])('describes both ways to link, then Publish, in How to Get Verified (%s)', async (_label, env, linkStep) => {
     const section = howToGetVerified(await homeHtml('https://verifier.divine.video/', env))
     expect(section).toContain(linkStep)
@@ -826,7 +929,7 @@ describe('signing in with a Divine login first', () => {
   })
 
   it('tells people to sign in in the Verify Here intro and How to Get Verified', async () => {
-    const html = await homeHtml()
+    const html = await homeHtml('https://verifier.divine.video/', blueskySignInConfig)
     expect(html).toContain('<p class="verify-lead">Sign in, link your account one of two ways, then publish.</p>')
     expect(html).toContain(`<h4>Sign in</h4>
           <p>Use your Divine login, or connect your Nostr signer, in <a href="#verify-here">Verify Here</a>. You need it to add the link to your profile.</p>`)
@@ -904,10 +1007,8 @@ describe('how long sign-in links last, on the page', () => {
     return html.slice(start, end)
   }
 
-  // Bluesky sign-in is always offered on the page, so there is no page without a
-  // sign-in platform to check for the line's absence.
   it('says once, in the sign-in card, the Bluesky and 30-day lifetimes with only Bluesky on', async () => {
-    const html = await homeHtml()
+    const html = await homeHtml('https://verifier.divine.video/', blueskySignInConfig)
     expect(signInCard(html)).toContain(line)
     expect(html.split(line)).toHaveLength(2)
   })

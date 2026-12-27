@@ -49,11 +49,11 @@ async function page(load = async () => tools) {
   expect(html).toContain("getElementById('copy-proof-post').addEventListener('click', copyProofPost)")
   const writeText = vi.fn()
   const create = new Function('document', 'navigator', 'loadNostrTools', 'setStatus', 'clearStatus', 'signerPubkeyHex',
-    'activeSigner', 'activeSignerSource', 'BLUESKY_LINKS_OFF', html.slice(start, end) + accountSetter + proofInputs + clearSignIn +
+    'activeSigner', 'activeSignerSource', 'BLUESKY_OAUTH_ENABLED', html.slice(start, end) + accountSetter + proofInputs + clearSignIn +
     '\nreturn {updateProofPost, copyProofPost, setAccountInputValue, updateProofInputs, clearSignInFillOnPlatformChange}')
   const bind = (signedIn = true) => create(
     { getElementById: (id: string) => fields[id] }, { clipboard: { writeText } }, load,
-    vi.fn(), vi.fn(), key, signedIn ? {} : null, signedIn ? 'browser' : null, false,
+    vi.fn(), vi.fn(), key, signedIn ? {} : null, signedIn ? 'browser' : null, true,
   )
   return { panel, account, platform, identity, proof, invite, text, writeText, bind }
 }

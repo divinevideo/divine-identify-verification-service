@@ -1,5 +1,5 @@
 import type { PlatformVerifier } from './base'
-import type { Platform, PlatformInfo } from '../types'
+import type { Bindings, Platform, PlatformInfo } from '../types'
 import { GitHubVerifier } from './github'
 import { TwitterVerifier } from './twitter'
 import { MastodonVerifier } from './mastodon'
@@ -8,6 +8,11 @@ import { BlueskyVerifier } from './bluesky'
 import { DiscordVerifier } from './discord'
 import { YouTubeVerifier } from './youtube'
 import { TikTokVerifier } from './tiktok'
+import { isTwitterOAuthUsable } from '../oauth/twitter'
+import { isBlueskyOAuthUsable } from '../oauth/bluesky'
+import { isYouTubeOAuthUsable } from '../oauth/youtube'
+import { isInstagramOAuthUsable } from '../oauth/instagram'
+import { isTikTokOAuthUsable } from '../oauth/tiktok'
 
 export function getVerifier(platform: Platform, githubToken?: string, youtubeApiKey?: string, discordBotToken?: string, discordVerifyChannelId?: string, cacheKv?: KVNamespace): PlatformVerifier {
   switch (platform) {
@@ -81,4 +86,27 @@ export function getPlatformInfo(opts?: {
     }
   }
   return platforms
+}
+
+// Single source of truth for which platforms and sign-ins this deployment can
+// complete. Both GET /platforms and the rendered pages (/, /docs, /lookup)
+// read availability through this helper so they cannot disagree.
+export function getDeploymentPlatforms(env: Bindings, opts?: {
+  tiktokOAuthReviewEnabled?: boolean
+  signinLifetimeDays?: number
+  signinRequires?: 'confirmation'
+}): Record<string, PlatformInfo> {
+  return getPlatformInfo({
+    youtubeEnabled: !!env.YOUTUBE_API_KEY,
+    discordEnabled: !!env.DISCORD_BOT_TOKEN,
+    oauthAvailable: {
+      twitter: isTwitterOAuthUsable(env),
+      bluesky: isBlueskyOAuthUsable(env),
+      youtube: isYouTubeOAuthUsable(env),
+      instagram: isInstagramOAuthUsable(env),
+      tiktok: isTikTokOAuthUsable(env, opts?.tiktokOAuthReviewEnabled),
+    },
+    signinLifetimeDays: opts?.signinLifetimeDays,
+    signinRequires: opts?.signinRequires,
+  })
 }
