@@ -676,10 +676,11 @@ verify.get('/:platform/*', async (c) => {
   const result = await verifyClaims([validatedClaim], c.env, clientIp, { includeConfirmed: !wantsHtml })[0]
 
   if (wantsHtml) {
-    const npub = hexToNpub(validatedClaim.pubkey)
+    const normalizedPubkey = normalizePubkey(validatedClaim.pubkey)
+    const npub = hexToNpub(normalizedPubkey)
     const origin = new URL(c.req.url).origin
     const cspNonce = setPagePolicy(c)
-    return c.html(renderVerifyHtml(result, platform, identity, proof, validatedClaim.pubkey, npub, c.req.url, origin, cspNonce))
+    return c.html(renderVerifyHtml(result, platform, identity, proof, normalizedPubkey, npub, c.req.url, origin, cspNonce))
   }
 
   return c.json(result)
@@ -753,6 +754,7 @@ function esc(s: string): string {
 }
 
 export function renderVerifyHtml(result: VerifyResult, platform: string, identity: string, proof: string, pubkey: string, npub: string, requestUrl: string, apiOrigin: string, cspNonce: string): string {
+  const normalizedPubkey = normalizePubkey(pubkey)
   const verified = result.verified
   const platformLabel = PLATFORM_LABELS[platform] || platform
   const checkedAt = result.checked_at ? new Date(result.checked_at * 1000).toUTCString() : 'N/A'
@@ -1025,7 +1027,7 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
 
   <script nonce="${esc(cspNonce)}">
   (function() {
-    var PUBKEY = '${esc(pubkey)}';
+    var PUBKEY = '${esc(normalizedPubkey)}';
     var NPUB = '${esc(npub)}';
     var CURRENT_PLATFORM = '${esc(platform)}';
     var CURRENT_IDENTITY = '${esc(identity)}';
@@ -1100,36 +1102,71 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
       return icons[platform] || '';
     }
 
-    // Fetch a person's latest event of one kind from a relay
-    function fetchEventByKind(relayUrl, pubkey, kind) {
+    // Asks one relay, in one request, for the person's identity event (kind
+    // 10011) and profile (kind 0). Resolves with the events it sent once it
+    // says it has sent them all; rejects if it can't be reached, refuses,
+    // hangs up or takes longer than 8 seconds.
+    function fetchRelayEvents(relayUrl, pubkey) {
       return new Promise(function(resolve, reject) {
         var ws;
-        var timeout = setTimeout(function() { if (ws) ws.close(); reject(new Error('timeout')); }, 8000);
-        try { ws = new WebSocket(relayUrl); } catch(e) { clearTimeout(timeout); reject(e); return; }
+        var settled = false;
+        var events = [];
         var subId = 'vp_' + Math.random().toString(36).slice(2, 8);
+        var timeout = setTimeout(function() {
+          if (settled) return;
+          settled = true;
+          try { if (ws) ws.close(); } catch(e) {}
+          reject(new Error('timeout'));
+        }, 8000);
+        function finish(fn, arg) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          fn(arg);
+        }
+        try { ws = new WebSocket(relayUrl); } catch(e) { finish(reject, e); return; }
         ws.onopen = function() {
-          ws.send(JSON.stringify(['REQ', subId, { kinds: [kind], authors: [pubkey], limit: 1 }]));
+          if (settled) return;
+          try {
+            ws.send(JSON.stringify(['REQ', subId,
+              { kinds: [10011], authors: [pubkey], limit: 1 },
+              { kinds: [0], authors: [pubkey], limit: 1 }]));
+          } catch(e) {
+            try { ws.close(); } catch(e2) {}
+            finish(reject, e);
+          }
         };
         ws.onmessage = function(msg) {
-          try {
-            var data = JSON.parse(msg.data);
-            if (data[0] === 'EVENT' && data[1] === subId) {
-              clearTimeout(timeout);
-              ws.send(JSON.stringify(['CLOSE', subId]));
-              ws.close();
-              resolve(data[2]);
-            } else if (data[0] === 'EOSE' && data[1] === subId) {
-              clearTimeout(timeout);
-              ws.close();
-              resolve(null);
-            }
-          } catch(e) {}
+          if (settled) return;
+          var data;
+          try { data = JSON.parse(msg.data); } catch(e) { return; }
+          if (!Array.isArray(data) || data[1] !== subId) return;
+          if (data[0] === 'EVENT') {
+            events.push(data[2]);
+          } else if (data[0] === 'EOSE') {
+            try { ws.send(JSON.stringify(['CLOSE', subId])); } catch(e) {}
+            try { ws.close(); } catch(e) {}
+            finish(resolve, events);
+          } else if (data[0] === 'CLOSED') {
+            try { ws.close(); } catch(e) {}
+            finish(reject, new Error('refused'));
+          }
         };
-        ws.onerror = function() { clearTimeout(timeout); reject(new Error('ws error')); };
+        ws.onerror = function() {
+          try { ws.close(); } catch(e) {}
+          finish(reject, new Error('ws error'));
+        };
         // A relay that hangs up without answering has nothing for us; don't
         // make the caller wait out the timeout.
-        ws.onclose = function() { clearTimeout(timeout); reject(new Error('ws closed')); };
+        ws.onclose = function() { finish(reject, new Error('ws closed')); };
       });
+    }
+
+    // NIP-01: of two copies of a replaceable event, the later created_at wins,
+    // and on a tie the lowest id.
+    function newerEvent(a, b) {
+      if (!a) return b;
+      return b.created_at > a.created_at || (b.created_at === a.created_at && b.id < a.id) ? b : a;
     }
 
     function tryParseJSON(s) {
@@ -1249,35 +1286,26 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
       return claims;
     }
 
-    // Main: fetch the profile and the linked accounts, and check them
+    // Main: fetch the newest profile and linked accounts across all relays, and check them
     async function init() {
+      var answers = await Promise.all(RELAYS.map(function(relay) {
+        return fetchRelayEvents(relay, PUBKEY).catch(function() { return null; });
+      }));
       var identityEvent = null;
       var profile = null;
-      var headerShown = false;
-      function orNull() { return null; }
-      // Show the header as soon as a profile arrives, without waiting for the
-      // identity event or for the other relays.
-      function showHeader(found) {
-        if (found && !headerShown) {
-          renderProfile(found);
-          headerShown = true;
+      for (var i = 0; i < answers.length; i++) {
+        var answer = answers[i];
+        if (!answer) continue;
+        for (var j = 0; j < answer.length; j++) {
+          var e = answer[j];
+          if (!e || typeof e !== 'object') continue;
+          if (e.pubkey !== PUBKEY || (e.kind !== 10011 && e.kind !== 0)) continue;
+          if (typeof e.created_at !== 'number' || !isFinite(e.created_at) || typeof e.id !== 'string') continue;
+          if (e.kind === 10011) identityEvent = newerEvent(identityEvent, e);
+          else profile = newerEvent(profile, e);
         }
-        return found;
       }
-      for (var i = 0; i < RELAYS.length; i++) {
-        // Ask each relay for both events at once; a relay that fails or has
-        // neither just leaves them for the next one.
-        var found = await Promise.all([
-          identityEvent || fetchEventByKind(RELAYS[i], PUBKEY, 10011).catch(orNull),
-          profile || fetchEventByKind(RELAYS[i], PUBKEY, 0).catch(orNull).then(showHeader),
-        ]);
-        identityEvent = found[0];
-        profile = found[1];
-        // Keep going until both are found: the linked accounts live in the
-        // identity event, the name, picture and NIP-05 in the profile.
-        if (identityEvent && profile) break;
-      }
-      if (!headerShown) renderProfile(null);
+      renderProfile(profile);
 
       // Older profiles kept the linked accounts on the profile itself.
       var claims = linkedAccountClaims(identityEvent || profile);

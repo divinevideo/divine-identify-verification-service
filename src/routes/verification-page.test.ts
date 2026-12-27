@@ -29,9 +29,12 @@ function section(html: string, from: string, to: string) {
 function loadInit() {
   const { html, batchSize } = pageScript()
   expect(batchSize).toBe(MAX_BATCH_SIZE)
-  const source = section(html, 'function linkedAccountClaims(', '\n    init();')
-  const deps = ['RELAYS', 'PUBKEY', 'API', 'VERIFY_BATCH_SIZE', 'fetchEventByKind', 'renderProfile', 'renderOtherIdentities',
-    'tryParseJSON', 'proofUrl', 'document', 'fetch']
+  const source = [
+    section(html, 'function fetchRelayEvents(', '\n    function tryParseJSON'),
+    section(html, 'function linkedAccountClaims(', '\n    init();'),
+  ].join('\n')
+  const deps = ['RELAYS', 'PUBKEY', 'API', 'VERIFY_BATCH_SIZE', 'WebSocket', 'setTimeout', 'clearTimeout',
+    'renderProfile', 'renderOtherIdentities', 'tryParseJSON', 'proofUrl', 'document', 'fetch']
   return (env: Record<string, unknown>) =>
     new Function(...deps, `${source}\nreturn init;`)(...deps.map(d => d === 'VERIFY_BATCH_SIZE' ? batchSize : env[d]))
 }
@@ -40,40 +43,86 @@ function iTag(platform: string, identity: string, proof: string) {
   return ['i', `${platform}:${identity}`, proof]
 }
 
-type Event = { kind: number, tags: unknown, content: string } | null
+type Event = { id: string, pubkey: string, kind: number, created_at: number, tags: unknown, content: string, sig: string }
+type Filter = { kinds: number[], authors: string[], limit?: number }
+type Relay = Array<Event | null> | { sendsAnyway: Array<Event | null> } | 'unreachable' | 'throws' | 'hangs' | 'refuses' | 'hangs-up'
+
+const GOOD_SIG = 'aa'.repeat(64)
+
+function relayEvent(kind: number, createdAt: number, tags: unknown, content = '', overrides: Partial<Event> = {}): Event {
+  return { id: '11'.repeat(32), pubkey: PUBKEY, kind, created_at: createdAt, tags, content, sig: GOOD_SIG, ...overrides }
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
 function harness(opts: {
-  identityEvent?: Event
-  profile?: Event
-  // Per-relay answers; when set, a relay not listed has neither event.
-  relays?: Record<string, { identityEvent?: Event, profile?: Event } | 'unreachable'>
+  identityEvent?: Event | null
+  profile?: Event | null
+  // Per-relay answers; when set, each key is queried in order.
+  relays?: Record<string, Relay>
   failBatch?: number
   nip05Breaks?: boolean
   canonicalProof?: string
   canonicalIdentity?: string
-  // Extra ticks before a relay answers the identity-event query.
-  slowIdentityAnswer?: number
 }) {
+  const defaultEvents: Event[] = []
+  if (opts.identityEvent) defaultEvents.push(opts.identityEvent)
+  if (opts.profile) defaultEvents.push(opts.profile)
+  const relays: Record<string, Relay> = opts.relays ?? { 'wss://relay.example': defaultEvents }
+
   const rendered: Array<Array<Record<string, unknown>>> = []
-  // Order of what the page did: relay queries and the header being shown.
   const steps: string[] = []
   const requests: string[] = []
+  const relayRequests: Array<{ relay: string, filters: Filter[] }> = []
+  const closed: string[] = []
   const profiles: unknown[] = []
   const verifyBatches: number[] = []
+  const timers = new Map<number, { fn: () => void, ms: number }>()
+  let nextTimer = 1
   const listElement = { innerHTML: '', style: { display: '' } }
+
+  class StandInSocket {
+    onopen?: () => void
+    onmessage?: (msg: { data: string }) => void
+    onerror?: () => void
+    onclose?: () => void
+    constructor(readonly url: string) {
+      const relay = relays[url]
+      if (relay === 'throws') throw new Error('blocked')
+      steps.push(`open ${url}`)
+      queueMicrotask(() => {
+        if (relay === 'unreachable') { this.onerror?.(); this.onclose?.(); return }
+        this.onopen?.()
+      })
+    }
+    send(raw: string) {
+      const message = JSON.parse(raw)
+      if (message[0] !== 'REQ') return
+      const [, subId, ...filters] = message as [string, string, ...Filter[]]
+      relayRequests.push({ relay: this.url, filters })
+      const relay = relays[this.url]
+      queueMicrotask(() => {
+        if (relay === 'hangs') return
+        if (relay === 'hangs-up') { this.onclose?.(); return }
+        if (relay === 'refuses') { this.onmessage?.({ data: JSON.stringify(['CLOSED', subId, 'blocked: not allowed']) }); return }
+        const sent = Array.isArray(relay)
+          ? filters.flatMap(filter => relay.filter(e => e && filter.kinds.includes(e.kind)))
+          : (relay as { sendsAnyway: Array<Event | null> }).sendsAnyway
+        for (const e of sent) this.onmessage?.({ data: JSON.stringify(['EVENT', subId, e]) })
+        steps.push(`answer ${this.url}`)
+        this.onmessage?.({ data: JSON.stringify(['EOSE', subId]) })
+      })
+    }
+    close() { closed.push(this.url); queueMicrotask(() => this.onclose?.()) }
+  }
+
   const env: Record<string, unknown> = {
-    RELAYS: opts.relays ? Object.keys(opts.relays) : ['wss://relay.example'],
+    RELAYS: Object.keys(relays),
     PUBKEY,
     API,
-    fetchEventByKind: async (relay: string, _pubkey: string, kind: number) => {
-      steps.push(`query ${relay} ${kind}`)
-      const ticks = 1 + (kind === 10011 ? (opts.slowIdentityAnswer ?? 0) : 0)
-      for (let t = 0; t < ticks; t++) await Promise.resolve()
-      steps.push(`answer ${relay} ${kind}`)
-      const answers = opts.relays ? (opts.relays[relay] ?? {}) : opts
-      if (answers === 'unreachable') throw new Error('ws error')
-      return kind === 10011 ? (answers.identityEvent ?? null) : (answers.profile ?? null)
-    },
+    WebSocket: StandInSocket,
+    setTimeout: (fn: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id },
+    clearTimeout: (id: number) => { timers.delete(id) },
     renderProfile: (profile: unknown) => { profiles.push(profile); steps.push('header') },
     renderOtherIdentities: (results: Array<Record<string, unknown>>) => { rendered.push(results) },
     tryParseJSON: (s: unknown) => { try { return JSON.parse(s as string) } catch { return null } },
@@ -96,11 +145,16 @@ function harness(opts: {
       throw new Error(`unexpected fetch ${url}`)
     },
   }
-  return { env, rendered, profiles, verifyBatches, listElement, steps, requests }
+  const fireTimers = () => {
+    for (const [id, timer] of [...timers]) { timers.delete(id); timer.fn() }
+  }
+  return { env, rendered, profiles, verifyBatches, listElement, steps, requests, relayRequests, closed, timers, fireTimers }
 }
 
-const profileWith = (content: Record<string, unknown>, tags: unknown = []): Event => ({ kind: 0, tags, content: JSON.stringify(content) })
-const identityEventWith = (tags: unknown): Event => ({ kind: 10011, tags, content: '' })
+const profileWith = (content: Record<string, unknown>, tags: unknown = [], createdAt = 100, overrides: Partial<Event> = {}): Event =>
+  relayEvent(0, createdAt, tags, JSON.stringify(content), overrides)
+const identityEventWith = (tags: unknown, createdAt = 100, overrides: Partial<Event> = {}): Event =>
+  relayEvent(10011, createdAt, tags, '', overrides)
 const rows = (results: Array<Record<string, unknown>>) => results.map(r => `${r.platform}:${r.identity}`)
 
 describe('verification-link page: all verified identities', () => {
@@ -200,52 +254,164 @@ describe('verification-link page: all verified identities', () => {
     expect(rows(h.rendered[0])).toEqual(Array.from({ length: accounts }, (_, i) => `github:user${i}`))
   })
 
-  it('looks on other relays until it has both events, then stops', async () => {
+  it('uses the newest identity event across relays, not the first relay\'s copy', async () => {
     const init = loadInit()
     const h = harness({
       relays: {
-        'wss://one.example': { identityEvent: identityEventWith([iTag('github', 'octocat', 'abc123')]) },
-        'wss://two.example': { profile: profileWith({ name: 'Alice' }) },
-        'wss://three.example': {},
+        'wss://one.example': [identityEventWith([iTag('github', 'old_user', 'g1')], 100)],
+        'wss://two.example': [identityEventWith([iTag('github', 'new_user', 'g3'), iTag('bluesky', 'alice.bsky.social', 'p3')], 300)],
+        'wss://three.example': [identityEventWith([iTag('github', 'mid_user', 'g2')], 200)],
       },
     })
     await init(h.env)()
-    expect(h.profiles[0]).toMatchObject({ kind: 0 })
-    expect(rows(h.rendered[0])).toEqual(['github:octocat'])
-    expect(h.steps.some(step => step.includes('three.example'))).toBe(false)
+    expect(rows(h.rendered[0])).toEqual(['github:new_user', 'bluesky:alice.bsky.social'])
   })
 
-  it('moves on to the next relay when one can\'t be reached', async () => {
+  it('uses the newest profile across relays for the header and NIP-05, not the first relay\'s copy', async () => {
+    const init = loadInit()
+    const newestProfile = profileWith({ name: 'New Alice', nip05: 'new@divine.video' }, [], 300)
+    const h = harness({
+      relays: {
+        'wss://one.example': [
+          identityEventWith([iTag('github', 'octocat', 'abc123')], 100),
+          profileWith({ name: 'Old Alice', nip05: 'old@divine.video' }, [], 100),
+        ],
+        'wss://two.example': [newestProfile],
+        'wss://three.example': [profileWith({ name: 'Mid Alice', nip05: 'mid@divine.video' }, [], 200)],
+      },
+    })
+    await init(h.env)()
+    expect(h.profiles).toEqual([newestProfile])
+    expect(h.rendered[0][0]).toMatchObject({ platform: 'nip05', identity: 'new@divine.video', verified: true })
+  })
+
+  it('picks the newest identity event and newest profile independently across relays', async () => {
+    const init = loadInit()
+    const newestProfile = profileWith({ name: 'Newest Profile' }, [], 400)
+    const h = harness({
+      relays: {
+        'wss://one.example': [
+          identityEventWith([iTag('github', 'from_one', 'g1')], 500),
+          profileWith({ name: 'Old Profile' }, [], 100),
+        ],
+        'wss://two.example': [
+          identityEventWith([iTag('github', 'from_two', 'g2')], 200),
+          newestProfile,
+        ],
+      },
+    })
+    await init(h.env)()
+    expect(h.profiles).toEqual([newestProfile])
+    expect(rows(h.rendered[0])).toEqual(['github:from_one'])
+  })
+
+  it('breaks created_at ties by lowest id for both identity events and profiles (NIP-01)', async () => {
+    const init = loadInit()
+    const lowProfile = profileWith({ name: 'Low ID' }, [], 300, { id: 'aa'.repeat(32) })
+    const h = harness({
+      relays: {
+        'wss://one.example': [
+          identityEventWith([iTag('github', 'mid_id', 'g1')], 300, { id: 'bb'.repeat(32) }),
+          profileWith({ name: 'High ID' }, [], 300, { id: 'cc'.repeat(32) }),
+        ],
+        'wss://two.example': [
+          identityEventWith([iTag('github', 'low_id', 'g2')], 300, { id: 'aa'.repeat(32) }),
+          lowProfile,
+        ],
+        'wss://three.example': [
+          identityEventWith([iTag('github', 'high_id', 'g3')], 300, { id: 'cc'.repeat(32) }),
+          profileWith({ name: 'Mid ID' }, [], 300, { id: 'bb'.repeat(32) }),
+        ],
+      },
+    })
+    await init(h.env)()
+    expect(h.profiles).toEqual([lowProfile])
+    expect(rows(h.rendered[0])).toEqual(['github:low_id'])
+  })
+
+  it('uses an identity event over a newer profile for linked accounts, even when the identity event has none', async () => {
+    const init = loadInit()
+    const newerProfile = profileWith({ name: 'Alice' }, [iTag('twitter', 'old_handle', '111')], 900)
+    const h = harness({
+      relays: {
+        'wss://one.example': [newerProfile],
+        'wss://two.example': [identityEventWith([], 100)],
+      },
+    })
+    await init(h.env)()
+    expect(h.profiles).toEqual([newerProfile])
+    expect(h.rendered).toEqual([])
+    expect(h.verifyBatches).toEqual([])
+  })
+
+  it('falls back to the newest profile when no relay has an identity event', async () => {
+    const init = loadInit()
+    const newestProfile = profileWith({ name: 'New Alice' }, [iTag('github', 'new_octocat', 'g2')], 200)
+    const h = harness({
+      relays: {
+        'wss://one.example': [profileWith({ name: 'Old Alice' }, [iTag('github', 'old_octocat', 'g1')], 100)],
+        'wss://two.example': [newestProfile],
+      },
+    })
+    await init(h.env)()
+    expect(h.profiles).toEqual([newestProfile])
+    expect(rows(h.rendered[0])).toEqual(['github:new_octocat'])
+  })
+
+  it('asks every relay before any answers, once per relay for both kinds', async () => {
+    const init = loadInit()
+    const h = harness({
+      relays: {
+        'wss://one.example': [identityEventWith([iTag('github', 'octocat', 'abc123')], 100)],
+        'wss://two.example': [profileWith({ name: 'Alice' }, [], 100)],
+        'wss://three.example': [],
+      },
+    })
+    await init(h.env)()
+    expect(h.steps.slice(0, 3)).toEqual(['open wss://one.example', 'open wss://two.example', 'open wss://three.example'])
+    const both = [{ kinds: [10011], authors: [PUBKEY], limit: 1 }, { kinds: [0], authors: [PUBKEY], limit: 1 }]
+    expect(h.relayRequests).toEqual([
+      { relay: 'wss://one.example', filters: both },
+      { relay: 'wss://two.example', filters: both },
+      { relay: 'wss://three.example', filters: both },
+    ])
+    expect(h.closed.sort()).toEqual(['wss://one.example', 'wss://three.example', 'wss://two.example'])
+  })
+
+  it('still uses answers from reachable relays when others fail, refuse, hang up or can\'t open', async () => {
     const init = loadInit()
     const h = harness({
       relays: {
         'wss://down.example': 'unreachable',
-        'wss://up.example': { identityEvent: identityEventWith([iTag('github', 'octocat', 'abc123')]), profile: profileWith({ name: 'Alice' }) },
+        'wss://refuses.example': 'refuses',
+        'wss://hangsup.example': 'hangs-up',
+        'wss://throws.example': 'throws',
+        'wss://up.example': [identityEventWith([iTag('github', 'octocat', 'abc123')], 100), profileWith({ name: 'Alice' }, [], 100)],
       },
     })
     await init(h.env)()
     expect(h.profiles[0]).toMatchObject({ kind: 0 })
     expect(rows(h.rendered[0])).toEqual(['github:octocat'])
+    expect(h.timers.size).toBe(0)
   })
 
-  it('asks each relay for both events at once', async () => {
+  it('waits at most 8 seconds for a relay that never answers, then uses the rest', async () => {
     const init = loadInit()
     const h = harness({
-      relays: { 'wss://one.example': { identityEvent: identityEventWith([iTag('github', 'octocat', 'abc123')]), profile: profileWith({}) } },
+      relays: {
+        'wss://one.example': [identityEventWith([iTag('github', 'octocat', 'abc123')], 100)],
+        'wss://hangs.example': 'hangs',
+      },
     })
-    await init(h.env)()
-    const firstAnswer = h.steps.findIndex(step => step.startsWith('answer'))
-    expect(h.steps.slice(0, firstAnswer)).toEqual(['query wss://one.example 10011', 'query wss://one.example 0'])
-  })
+    const pending = init(h.env)()
+    await settle()
+    expect(h.rendered).toEqual([])
+    expect([...h.timers.values()].map(t => t.ms)).toEqual([8000])
 
-  it('shows the header when the profile answers, without waiting for the identity event', async () => {
-    const init = loadInit()
-    const h = harness({
-      relays: { 'wss://one.example': { identityEvent: identityEventWith([iTag('github', 'octocat', 'abc123')]), profile: profileWith({ name: 'Alice' }) } },
-      slowIdentityAnswer: 10,
-    })
-    await init(h.env)()
-    expect(h.steps.indexOf('header')).toBeLessThan(h.steps.indexOf('answer wss://one.example 10011'))
+    h.fireTimers()
+    await pending
+    expect(rows(h.rendered[0])).toEqual(['github:octocat'])
+    expect(h.timers.size).toBe(0)
   })
 
   it('lists the accounts from the identity event when no relay has a profile', async () => {
@@ -257,19 +423,10 @@ describe('verification-link page: all verified identities', () => {
     expect(h.requests.some(url => url.includes('/nip05/verify'))).toBe(false)
   })
 
-  it('shows the profile header as soon as it has the profile, before asking other relays', async () => {
-    const init = loadInit()
-    const h = harness({
-      relays: {
-        'wss://one.example': { profile: profileWith({ name: 'Alice' }, [iTag('github', 'octocat', 'abc123')]) },
-        'wss://two.example': {},
-      },
-    })
-    await init(h.env)()
-    expect(h.steps.indexOf('header')).toBeGreaterThan(-1)
-    expect(h.steps.indexOf('header')).toBeLessThan(h.steps.findIndex(step => step.includes('two.example')))
-    expect(h.steps.filter(step => step === 'header')).toHaveLength(1)
-    expect(rows(h.rendered[0])).toEqual(['github:octocat'])
+  it('normalizes an uppercase pubkey in the rendered script so relay queries and checks match NIP-01 lowercase hex', () => {
+    const upper = PUBKEY.toUpperCase()
+    const html = renderVerifyHtml(RESULT, 'github', 'octocat', 'abc123', upper, 'npub1test', `${API}/verify/github/octocat/abc123?pubkey=${upper}`, API, 'test-nonce')
+    expect(html).toContain(`var PUBKEY = '${PUBKEY}';`)
   })
 
   it('links each account\'s proof with the post number the server resolved', async () => {
@@ -317,20 +474,20 @@ describe('verification-link page: all verified identities', () => {
   })
 })
 
-describe('verification-link page: asking a relay for an event', () => {
+describe('verification-link page: asking a relay for events', () => {
   afterEach(() => { vi.useRealTimers() })
 
-  function loadFetchEventByKind() {
+  function loadFetchRelayEvents() {
     const { html } = pageScript()
-    const source = section(html, 'function fetchEventByKind(', '\n    function tryParseJSON')
-    return new Function('WebSocket', `${source}\nreturn fetchEventByKind;`)
+    const source = section(html, 'function fetchRelayEvents(', '\n    // NIP-01:')
+    return new Function('WebSocket', `${source}\nreturn fetchRelayEvents;`)
   }
 
   it('gives up cleanly, with no timer left to fire, when the socket can\'t be opened', async () => {
     vi.useFakeTimers()
     const Throws = function () { throw new Error('blocked') } as unknown as typeof WebSocket
-    const fetchEvent = loadFetchEventByKind()(Throws)
-    await expect(fetchEvent('wss://relay.example', PUBKEY, 0)).rejects.toThrow('blocked')
+    const fetchEvents = loadFetchRelayEvents()(Throws)
+    await expect(fetchEvents('wss://relay.example', PUBKEY)).rejects.toThrow('blocked')
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -338,10 +495,31 @@ describe('verification-link page: asking a relay for an event', () => {
     vi.useFakeTimers()
     let socket: { onclose?: () => void, close: () => void, send: () => void } | undefined
     const Hangs = function (this: unknown) { socket = { close: () => {}, send: () => {} }; return socket } as unknown as typeof WebSocket
-    const fetchEvent = loadFetchEventByKind()(Hangs)
-    const result = fetchEvent('wss://relay.example', PUBKEY, 0)
+    const fetchEvents = loadFetchRelayEvents()(Hangs)
+    const result = fetchEvents('wss://relay.example', PUBKEY)
     socket!.onclose!()
     await expect(result).rejects.toThrow('ws closed')
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('stops waiting when the relay refuses the subscription with CLOSED', async () => {
+    vi.useFakeTimers()
+    let subId = ''
+    let closed = false
+    let socket: { onopen?: () => void, onmessage?: (m: { data: string }) => void, close: () => void, send: (raw: string) => void } | undefined
+    const Refuses = function (this: unknown) {
+      socket = {
+        close: () => { closed = true },
+        send: (raw: string) => { const msg = JSON.parse(raw); if (msg[0] === 'REQ') subId = msg[1] },
+      }
+      return socket
+    } as unknown as typeof WebSocket
+    const fetchEvents = loadFetchRelayEvents()(Refuses)
+    const result = fetchEvents('wss://relay.example', PUBKEY)
+    socket!.onopen!()
+    socket!.onmessage!({ data: JSON.stringify(['CLOSED', subId, 'blocked']) })
+    await expect(result).rejects.toThrow('refused')
+    expect(closed).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
   })
 })
