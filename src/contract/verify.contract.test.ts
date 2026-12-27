@@ -349,3 +349,25 @@ describe('POST /verify/single Discord rejections', () => {
     expect(result).toMatchObject({ verified: false, code })
   })
 })
+
+describe('POST /verify confirmed status', () => {
+  it('T1.11 reports confirmed: true on verified claims for accounts with Confirmation and omits it when unverified', async () => {
+    const { env } = verifyEnv({ CONFIRMATION_TESTERS: PUBKEY })
+    await adapter.seedCachedVerified(env, { platform: 'github', identity: 'synthetic-confirmed', proof: 'abc123', pubkey: PUBKEY })
+    stubFetch(() => new Response('{}', { status: 404 }))
+
+    const out = await results(await call(target, 'POST', '/verify', {
+      claims: [
+        { pubkey: PUBKEY, platform: 'github', identity: 'synthetic-confirmed', proof: 'abc123' },
+        { pubkey: PUBKEY, platform: 'github', identity: 'synthetic-missing', proof: 'missing' },
+      ],
+    }, env))
+
+    expect(out).toHaveLength(2)
+    for (const result of out) expectAppShape(result)
+    expect(answerFor(out, 'synthetic-confirmed')).toMatchObject({ verified: true, confirmed: true })
+    const missing = answerFor(out, 'synthetic-missing')
+    expect(missing).toMatchObject({ verified: false })
+    expect(missing && 'confirmed' in missing).toBe(false)
+  })
+})

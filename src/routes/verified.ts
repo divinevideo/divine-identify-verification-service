@@ -67,7 +67,7 @@ interface ClaimChecks {
 // Checks the first MAX_LIST_CLAIMS claims as /verify would, in parallel, keeping tag order.
 async function checkClaims(claims: VerifyClaim[], env: Bindings, clientIp: string): Promise<ClaimChecks> {
   const checked = claims.slice(0, MAX_LIST_CLAIMS)
-  const results = await Promise.all(verifyClaims(checked, env, clientIp))
+  const results = await Promise.all(verifyClaims(checked, env, clientIp, { includeConfirmed: false }))
   const checks: ClaimChecks = { verified: [], unavailable: [], pastCap: claims.slice(MAX_LIST_CLAIMS) }
   results.forEach((result, i) => {
     if (couldNotCheck(result)) checks.unavailable.push(checked[i])
@@ -310,7 +310,7 @@ async function lookUpOwner(platform: Platform, identity: string, tidyIdentity: s
   // needs a check only after its handle lookup, so it reserves on its own after that shared
   // reservation, and when the limit is nearly spent a later candidate can take the last unit.
   const flat = plans.flatMap(units => (units ?? []).flat())
-  const flatAnswers = verifyClaims(flat, env, clientIp)
+  const flatAnswers = verifyClaims(flat, env, clientIp, { includeConfirmed: false })
   let next = 0
   const answers = plans.map(units => (units ?? []).map(unit => unit.map(() => flatAnswers[next++])))
 

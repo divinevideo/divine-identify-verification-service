@@ -379,11 +379,11 @@ describe('a finished sign-in started with a start check', () => {
       expect(saved.access_required).toBeUndefined()
     })
 
-    // Signs in, then asks /verify about the twitter:jack sign-in link for PUBKEY, with the access service saying yes.
-    async function verifiedAfterSignIn(env: Bindings) {
+    // Signs in, then asks /verify about the twitter:jack sign-in link for PUBKEY.
+    async function verifiedAfterSignIn(env: Bindings, isActive = true) {
       await finishWithState('twitter', env, { returnUrl: PAGE_RETURN })
       const fetcher = vi.fn(async (input: RequestInfo | URL) => String(input) === `${GATE_ENV.CONFIRMATION_ACCESS_URL}/${PUBKEY}`
-        ? jsonResponse({ isActive: true })
+        ? jsonResponse({ isActive })
         : new Response('', { status: 404 }))
       vi.stubGlobal('fetch', fetcher)
       const res = await worker.fetch(new Request(`${BASE}/verify/single`, {
@@ -396,12 +396,15 @@ describe('a finished sign-in started with a start check', () => {
     it('a listed account\'s sign-in link does not count at /verify, even when its owner has Confirmation', async () => {
       const { result } = await verifiedAfterSignIn(listedEnv())
       expect(result.verified).toBe(false)
+      expect('confirmed' in result).toBe(false)
     })
 
-    it('an unlisted account\'s sign-in link still counts at /verify, with no access fetch', async () => {
-      const { result, fetcher } = await verifiedAfterSignIn(unlistedEnv())
-      expect(result).toMatchObject({ verified: true, method: 'oauth' })
-      expect(accessCalls(fetcher)).toEqual([])
+    it('an unlisted account\'s sign-in link still counts at /verify, even without Confirmation', async () => {
+      const { result: withAccess } = await verifiedAfterSignIn(unlistedEnv(), true)
+      expect(withAccess).toMatchObject({ verified: true, method: 'oauth', confirmed: true })
+
+      const { result: withoutAccess } = await verifiedAfterSignIn(unlistedEnv(), false)
+      expect(withoutAccess).toMatchObject({ verified: true, method: 'oauth', confirmed: false })
     })
   })
 

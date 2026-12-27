@@ -8,6 +8,7 @@ import { getVerifier } from '../platforms/registry'
 import { PLATFORM_CHECK_TIME_BUDGET_MS, PlatformUnavailableError, withinTimeBudget } from '../platforms/base'
 import { isDiscordMessageLink, MESSAGE_LINK_HOSTS } from '../platforms/discord'
 import { confirmationAccess, type ConfirmationAccess } from '../oauth/confirmation-access'
+import { isConfirmationTester } from '../oauth/confirmation-gate'
 import { getCountedSignIn } from '../oauth/signin-records'
 import { blueskySignInAccount, signInAccountStillMatches } from '../oauth/signin-account'
 import { tidyClaim } from '../utils/tidy-claim'
@@ -419,19 +420,43 @@ async function checkPlatform(check: PendingCheck, env: Bindings): Promise<Verify
  * matches its account learns it needs a check only after its account lookup,
  * so that check takes a reservation of its own (below).
  */
-export function verifyClaims(claims: readonly VerifyClaim[], env: Bindings, clientIp: string): Array<Promise<VerifyResult>> {
+export function verifyClaims(
+  claims: readonly VerifyClaim[],
+  env: Bindings,
+  clientIp: string,
+  options: { includeConfirmed?: boolean } = {},
+): Array<Promise<VerifyResult>> {
   const startedAt = Date.now()
+  const includeConfirmed = options.includeConfirmed ?? true
   // Share one Confirmation access check per pubkey within this call so a batch
   // or /verified list neither fans out duplicate fetches nor writes the same KV
   // key concurrently. Kept strictly per call for Workers request isolation.
   const accessByPubkey = new Map<string, Promise<ConfirmationAccess>>()
   const accessFor = (pubkey: string): Promise<ConfirmationAccess> => {
-    let pending = accessByPubkey.get(pubkey)
+    const normalized = normalizePubkey(pubkey)
+    let pending = accessByPubkey.get(normalized)
     if (!pending) {
-      pending = confirmationAccess(env, pubkey)
-      accessByPubkey.set(pubkey, pending)
+      pending = confirmationAccess(env, normalized)
+      accessByPubkey.set(normalized, pending)
     }
     return pending
+  }
+  const withConfirmed = (claim: VerifyClaim, pending: Promise<VerifyResult>): Promise<VerifyResult> => {
+    if (!includeConfirmed) return pending
+    return pending.then(async (result) => {
+      if (!result.verified) return result
+      const pubkey = normalizePubkey(claim.pubkey)
+      if (isConfirmationTester(env, pubkey)) return { ...result, confirmed: true }
+      if (!env.CONFIRMATION_ACCESS_URL?.trim() && !env.CONFIRMATION_ACCESS_TOKEN?.trim()) {
+        return result
+      }
+      const remainingMs = PLATFORM_CHECK_TIME_BUDGET_MS - Math.max(0, Date.now() - startedAt)
+      if (remainingMs <= 0) return result
+      const access = await withinTimeBudget(accessFor(pubkey), remainingMs, 'confirmation access')
+        .catch(() => 'unavailable' as const)
+      if (access === 'unavailable') return result
+      return { ...result, confirmed: access === 'yes' }
+    })
   }
   const looks = claims.map(claim => lookFirst(claim, env, accessFor, startedAt))
   // allSettled: one claim whose first look fails must not keep the others
@@ -460,7 +485,7 @@ export function verifyClaims(claims: readonly VerifyClaim[], env: Bindings, clie
   // reservations in a request read the same counters before either writes.
   let late: Promise<void> = reservation.then(r => r.written, () => {})
 
-  return looks.map((look, index) => look.then(async first => {
+  return looks.map((look, index) => withConfirmed(claims[index], look.then(async first => {
     if ('answer' in first) return first.answer
     if ('signIn' in first) {
       const settled = await first.signIn
@@ -489,7 +514,7 @@ export function verifyClaims(claims: readonly VerifyClaim[], env: Bindings, clie
     if (refusal) return refusedAnswer(first.check, refusal)
     const [result] = await Promise.all([checkPlatform(first.check, env), written])
     return result
-  }))
+  })))
 }
 
 type InvalidClaimResult = {
@@ -642,15 +667,15 @@ verify.get('/:platform/*', async (c) => {
   const invalid = validateClaim(claim, 0)
   if (invalid) return c.json({ error: invalid.error }, 400)
   const validatedClaim = claim as VerifyClaim
-  const result = await verifyClaims([validatedClaim], c.env, clientIp)[0]
 
-  // Content negotiation: HTML for browsers, JSON for API clients
+  // Content negotiation: HTML for browsers, JSON for API clients.
+  // The HTML page does not display `confirmed`, so skip the Confirmation access lookup for HTML views.
   const accept = c.req.header('accept') || ''
   const formatParam = c.req.query('format')
-  if (formatParam === 'json') {
-    return c.json(result)
-  }
-  if (accept.includes('text/html') && !accept.includes('application/json')) {
+  const wantsHtml = formatParam !== 'json' && accept.includes('text/html') && !accept.includes('application/json')
+  const result = await verifyClaims([validatedClaim], c.env, clientIp, { includeConfirmed: !wantsHtml })[0]
+
+  if (wantsHtml) {
     const npub = hexToNpub(validatedClaim.pubkey)
     const origin = new URL(c.req.url).origin
     const cspNonce = setPagePolicy(c)

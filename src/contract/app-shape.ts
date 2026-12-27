@@ -18,6 +18,7 @@ export function expectAppShape(result: Record<string, unknown>) {
   }
   // mobile verification_result.dart: cached is a bool and canonical_* are strings when present.
   if ('cached' in result) expect(typeof result.cached).toBe('boolean')
+  if ('confirmed' in result) expect(typeof result.confirmed).toBe('boolean')
   for (const field of ['canonical_identity', 'canonical_proof']) {
     if (field in result) expect(typeof result[field]).toBe('string')
   }

@@ -131,6 +131,13 @@ export interface VerifyResult {
   platform: Platform
   identity: string
   verified: boolean
+  /**
+   * Whether this verified claim's owner currently holds Divine Confirmation
+   * (standalone or via Supporter). Present only when `verified` is true and
+   * Confirmation access could be checked (`true` or `false`); omitted when
+   * `verified` is false or when the access service is unconfigured or unavailable.
+   */
+  confirmed?: boolean
   error?: string
   /**
    * Stable machine-readable reason the claim isn't verified; see
