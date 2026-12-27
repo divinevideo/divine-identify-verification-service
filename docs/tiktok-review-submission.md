@@ -1,6 +1,6 @@
 # TikTok App Review — Submission Collateral
 
-Copy-paste-ready text for the TikTok developer portal when submitting the production app for review (see plan Task 6 in `docs/superpowers/plans/2026-06-23-tiktok-oauth-production.md`). This is **not** code or config; it goes into TikTok's portal fields.
+Use these notes for the TikTok developer portal when submitting the production app for review. See plan Task 6 in `docs/superpowers/plans/2026-06-23-tiktok-oauth-production.md`.
 
 **Config recap (for cross-checking against the portal):**
 - App name: Divine Verifier
@@ -15,10 +15,10 @@ Copy-paste-ready text for the TikTok developer portal when submitting the produc
 Paste into each scope's usage/justification field when requesting scopes for the production app.
 
 ### `user.info.basic`
-Required by Login Kit to authenticate the user and confirm that the person completing the flow controls the TikTok account. We use it solely to establish a successful, user-consented sign-in. Divine Verifier does not post content and takes no action on the user's behalf.
+Login Kit authenticates the person who controls the TikTok account. We read the app-specific account ID (`open_id`) and retain it with the verified link when TikTok provides it. The ID remains stable if the account changes its username.
 
 ### `user.info.profile`
-We read the account's **username** (the public @handle) to create a "verified link." Divine Verifier lets a person prove they own an external account and records a cryptographically signed identity tag (NIP-39, of the form `tiktok:<username>`) on their decentralized Nostr profile, so others can confirm the account is genuinely theirs. The username is the identifier we display and publish; without `user.info.profile` we cannot read it and the verification cannot be completed. Access is read-only, we do not post to TikTok, and we do not store TikTok access or refresh tokens (they are discarded immediately after the one-time username read).
+We read the account's **username** (the public @handle) to display the verified account. If the user chooses **Publish to my profile** in Divine, the signed Nostr profile includes a NIP-39 identity tag of the form `tiktok:<username>`. Verification requires a username from this scope. TikTok access is read-only. Divine discards TikTok access and refresh tokens after the one-time account lookup.
 
 ---
 
@@ -27,28 +27,26 @@ We read the account's **username** (the public @handle) to create a "verified li
 Paste into the review-notes / description field of the submission. The attached demo video shows the same flow end to end.
 
 ### What Divine Verifier does
-Divine Verifier lets a person prove they own external social accounts (TikTok, plus GitHub, Bluesky, and others) and attach those proofs to their decentralized Divine / Nostr identity. For TikTok, the user signs in with TikTok Login Kit; we read their username and record a signed "verified link" on their profile so others can confirm the account is really theirs. We do not post to TikTok and we do not retain TikTok tokens.
+Divine Verifier lets a person prove they own an external social account and attach that proof to their Divine profile. For TikTok, the user signs in with Login Kit, reviews the returned username, and chooses whether to publish the verified link to their Divine profile.
 
 ### How to test the TikTok integration
 1. Open `https://verifier.divine.video/?tiktok_oauth_review=1` in a web browser. This review URL enables TikTok Quick Connect for one hour so it remains available through the sign-in redirects, while the public picker stays hidden from production users. The review setting is remembered only on the address it was turned on, so open the review page on this exact address rather than an alias domain.
-2. The verifier first requires a Divine (Nostr) sign-in so the verified link can be published to a profile. **[Matt: decide one — provide a throwaway test Divine account here, OR state "this prerequisite sign-in is shown in the attached demo video."]**
-3. Scroll to "Verify Here" and complete the Nostr sign-in.
-4. Choose **TikTok** and use **Quick Connect** (sign in with TikTok). No posting is required.
-5. TikTok's consent screen appears, requesting basic profile access and username. Approve it.
-6. You are returned to the verifier, which shows the TikTok account as verified (the @username is displayed and can be published to the Nostr profile).
+2. Select **Sign in with Divine login** and sign in with the designated Divine test account.
+3. Under **Quick Connect**, choose **TikTok** and select **Continue to secure sign-in**.
+4. Sign in with the designated TikTok sandbox account and approve the requested access.
+5. Back in Divine Verifier, check the displayed TikTok username. Select **Publish to my profile** to publish the link on the test Divine profile, then confirm that the profile shows the linked TikTok account.
 
 The complete end-to-end flow is shown in the attached demo video, recorded on `https://verifier.divine.video`.
 
 ### Data we access
-- `user.info.basic` — to authenticate the TikTok sign-in.
+- `user.info.basic` — to authenticate the TikTok sign-in and read the app-specific account ID.
 - `user.info.profile` — to read the @username, which is the verified identifier.
-
-Read-only. No posting. Access and refresh tokens are discarded after the one-time verification.
 
 ---
 
 ## Open items before submitting
-- [ ] Decide on reviewer access for step 2: throwaway test Divine account vs "see demo video." A test account materially lowers rejection risk, since reviewers often try the flow themselves.
-- [ ] Record the demo video on `https://verifier.divine.video` (domain must match the submitted URL).
-- [ ] Confirm the production app has BOTH scopes enabled (plan Task 7, Step 2b).
+- [ ] Confirm how reviewers will access the dedicated Divine and TikTok sandbox test accounts.
+- [ ] Confirm live Terms and Privacy links and the linked-account data disclosure.
+- [ ] Complete the flow with the sandbox account and record the demo on `https://verifier.divine.video`, the domain in the submission. See the [TikTok App Review Guidelines](https://developers.tiktok.com/doc/app-review-guidelines/).
+- [ ] Confirm the production app has both scopes enabled (plan Task 7, Step 2b).
 - [ ] Keep `TIKTOK_OAUTH_ENABLED` set to `"false"` until the approved production credentials pass the Task 7 end-to-end check.

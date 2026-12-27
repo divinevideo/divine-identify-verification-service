@@ -85,7 +85,7 @@ describe('handleTikTokCallback', () => {
   it('exchanges the code and returns the username as identity', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse({ access_token: 'tok' }))
-      .mockResolvedValueOnce(jsonResponse({ data: { user: { username: 'creator', display_name: 'Creator' } } }))
+      .mockResolvedValueOnce(jsonResponse({ data: { user: { username: 'creator' } } }))
     vi.stubGlobal('fetch', fetchMock)
 
     const env = envWithState()
@@ -96,7 +96,7 @@ describe('handleTikTokCallback', () => {
     // Verification is persisted to KV.
     expect(env.CACHE_KV.put).toHaveBeenCalled()
     // user.info request asks for the username and the account's stable ID.
-    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get('fields')?.split(',')).toEqual(expect.arrayContaining(['username', 'open_id']))
+    expect(new URL(fetchMock.mock.calls[1][0]).searchParams.get('fields')).toBe('open_id,username')
   })
 
   it('keeps open_id with the sign-in, and signs in without one when it is missing or not a string', async () => {
