@@ -118,7 +118,7 @@ ${SHARED_PAGE_SCRIPT}
       try {
         // Determine if npub or NIP-05
         let pubkey, nip05Name;
-        if (input.startsWith('npub1')) {
+        if (input.toLowerCase().startsWith('npub1')) {
           pubkey = npubToHex(input);
         } else if (input.includes('@')) {
           nip05Name = input;

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { bech32, hex } from '@scure/base'
 import worker from './index'
+import { SHARED_PAGE_SCRIPT } from './page-script-shared'
 import { MAX_BATCH_SIZE } from './routes/verify'
 
 const PUBKEY = 'ab'.repeat(32)
@@ -40,6 +42,8 @@ function harness(opts: {
   kind0OnlyOn?: string
   noKind0?: boolean
   nip05Breaks?: boolean
+  input?: string
+  npubToHex?: (npub: string) => string
 }) {
   const statuses: Array<[string, string]> = []
   const rendered: unknown[][] = []
@@ -49,7 +53,7 @@ function harness(opts: {
     API,
     PROFILE_RELAYS: opts.relays ?? ['wss://relay.example'],
     document: {
-      getElementById: (id: string) => id === 'lookup-input' ? { value: PUBKEY } : { innerHTML: '' },
+      getElementById: (id: string) => id === 'lookup-input' ? { value: opts.input ?? PUBKEY } : { innerHTML: '' },
     },
     fetchIdentityEvent: async () => ({ kind: 10011, tags: opts.identityTags ?? opts.iTags, content: '' }),
     fetchProfileLegacy: async (relay: string) => (opts.noKind0 || (opts.kind0OnlyOn && relay !== opts.kind0OnlyOn))
@@ -59,7 +63,7 @@ function harness(opts: {
     hideStatus: () => {},
     renderResults: (results: unknown[]) => { rendered.push(results) },
     tryParseJSON: (s: string) => { try { return JSON.parse(s) } catch { return null } },
-    npubToHex: () => PUBKEY,
+    npubToHex: opts.npubToHex ?? (() => PUBKEY),
     fetch: async (url: string, init?: { body?: string }) => {
       requests.push(url)
       if (url.startsWith(`${API}/nip05/verify`)) {
@@ -217,5 +221,31 @@ describe('"Look up someone" on /lookup: batch size', () => {
       vi.doUnmock('./routes/verify')
       vi.resetModules()
     }
+  })
+})
+
+describe('"Look up someone" on /lookup: npub validation', () => {
+  const realNpubToHex = new Function('document', `${SHARED_PAGE_SCRIPT}\nreturn npubToHex;`)({ getElementById: () => null }) as (s: string) => string
+
+  it('rejects a malformed npub with a plain message and makes no network requests', async () => {
+    const doLookup = await loadDoLookup()
+    const h = harness({ iTags: [], input: 'npub1qq', npubToHex: realNpubToHex })
+
+    await doLookup(h.env)()
+
+    expect(h.statuses).toContainEqual(["That doesn't look like a complete npub. Check it and try again.", 'error'])
+    expect(h.requests).toEqual([])
+    expect(h.rendered).toEqual([])
+  })
+
+  it('accepts a valid uppercase NPUB', async () => {
+    const doLookup = await loadDoLookup()
+    const upperNpub = bech32.encode('npub', bech32.toWords(hex.decode(PUBKEY))).toUpperCase()
+    const h = harness({ iTags: [iTag('github', 'octocat', 'abc123')], input: upperNpub, npubToHex: realNpubToHex })
+
+    await doLookup(h.env)()
+
+    expect(h.statuses.filter(([, type]) => type === 'error')).toEqual([])
+    expect(h.rendered[0]).toEqual([expect.objectContaining({ platform: 'github', identity: 'octocat', verified: true })])
   })
 })
