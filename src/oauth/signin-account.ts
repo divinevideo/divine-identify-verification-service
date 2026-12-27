@@ -1,6 +1,7 @@
 import type { Bindings, OAuthVerification } from '../types'
 import { lookUpYouTubeHandle } from '../platforms/youtube-handle'
 import { blueskyAccountStatus } from './bluesky-account-status'
+import { xAccountIsGone } from './x-account-status'
 import { foldYouTubeHandleCase, parseYouTubeIdentity } from '../utils/youtube-identity'
 
 // How long Bluesky's answer to "which account does this handle point to" is
@@ -145,15 +146,15 @@ export async function blueskySignInAccount(env: Bindings, record: OAuthVerificat
 }
 
 /**
- * Whether a kept sign-in record still describes the account claimed: for
- * Bluesky, blueskySignInAccount; a YouTube record saved with its channel id
- * likewise (youTubeChannelStillMatches). An older record without the account's
- * id, other platforms, and a lookup the platform couldn't answer all keep the
- * record as it is, except a Bluesky account its host reports inactive or gone.
+ * Whether a kept sign-in record still describes the account claimed.
+ * Bluesky and YouTube check where the saved handle points. X optionally
+ * checks whether the saved user ID still exists. Other platforms and records
+ * without a saved account ID leave the sign-in verdict in place.
  */
 export async function signInAccountStillMatches(env: Bindings, record: OAuthVerification, identity: string): Promise<SignInAccountCheck> {
   if (!record.account_id) return 'matches'
   if (record.platform === 'youtube') return (await youTubeChannelStillMatches(env, { ...record, account_id: record.account_id }, identity)) ? 'matches' : 'moved'
+  if (record.platform === 'twitter') return (await xAccountIsGone(env, record.account_id)) ? 'gone' : 'matches'
   if (record.platform !== 'bluesky') return 'matches'
   const account = await blueskySignInAccount(env, record, identity)
   return typeof account === 'string' ? account : 'moved'
