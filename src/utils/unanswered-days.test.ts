@@ -89,6 +89,29 @@ describe('clearUnansweredDays', () => {
     expect(await unansweredDay(binding, CLAIM_KEY, at('2026-12-17T10:00:00Z'))).toBe(1)
   })
 
+  it('uses a separate reset key and lets a new streak survive marker expiry', async () => {
+    const { kv, store, binding } = memoryKv()
+    const marker = `reset|${RECORD_KEY}`
+    await unansweredDay(binding, CLAIM_KEY, at('2026-12-01T10:00:00Z'))
+    kv.delete.mockRejectedValueOnce(new Error('write throttled'))
+    await clearUnansweredDays(binding, CLAIM_KEY)
+    expect(kv.put).toHaveBeenLastCalledWith(marker, expect.any(String), { expirationTtl: 30 * 24 * 60 * 60 })
+    expect(await unansweredDay(binding, CLAIM_KEY, at('2026-12-02T10:00:00Z'))).toBe(1)
+    expect(await unansweredDay(binding, CLAIM_KEY, at('2026-12-03T10:00:00Z'))).toBe(2)
+    store.delete(marker)
+    expect(await unansweredDay(binding, CLAIM_KEY, at('2027-01-01T10:00:00Z'))).toBe(3)
+  })
+
+  it('invalidates a second stale streak even when both resets occur on the same day', async () => {
+    const { kv, binding } = memoryKv()
+    kv.delete.mockRejectedValue(new Error('write throttled'))
+    await unansweredDay(binding, CLAIM_KEY, at('2026-12-01T10:00:00Z'))
+    await clearUnansweredDays(binding, CLAIM_KEY)
+    await unansweredDay(binding, CLAIM_KEY, at('2026-12-01T11:00:00Z'))
+    await clearUnansweredDays(binding, CLAIM_KEY)
+    expect(await unansweredDay(binding, CLAIM_KEY, at('2026-12-02T10:00:00Z'))).toBe(1)
+  })
+
   // Most answered checks have no record, so they cost a read, not a write.
   it('writes nothing when there is no record', async () => {
     const { kv, binding } = memoryKv()

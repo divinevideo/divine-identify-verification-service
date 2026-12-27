@@ -186,6 +186,66 @@ describe('a Mastodon server that stops answering', () => {
     expect(logError).toHaveBeenCalled()
   })
 
+  it.each(['read', 'delete'])('starts over after a failed %s during reset, even after the answer expires', async failure => {
+    const { env, kv } = createEnv()
+    serverUnreachable()
+    await unansweredOnDays(env, range(1, 6))
+
+    const get = kv.get.getMockImplementation()!
+    if (failure === 'read') {
+      kv.get.mockImplementation(async key => {
+        if (key.startsWith('unanswered|')) throw new Error('record read failed')
+        return get(key)
+      })
+    } else {
+      kv.delete.mockRejectedValueOnce(new Error('record delete failed'))
+    }
+    serverHasThePost()
+    onDay(7)
+    expect(await check(env)).toMatchObject({ verified: true, cached: false })
+    kv.get.mockImplementation(get)
+
+    // Wait out the verified answer's 24-hour cache. The old six days
+    // must no longer contribute, but a fresh seven days still count.
+    serverUnreachable()
+    for (const answer of await unansweredOnDays(env, range(9, 14))) {
+      expect(answer).toMatchObject({ code: 'temporarily_unavailable', cached: false })
+    }
+    onDay(15)
+    expect(await check(env)).toMatchObject({ verified: false, error: FAILED })
+  })
+
+  it('cannot reject from an old streak while the reset marker cannot be read', async () => {
+    const { env, kv } = createEnv()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    serverUnreachable()
+    await unansweredOnDays(env, range(1, 6))
+    const get = kv.get.getMockImplementation()!
+    kv.get.mockImplementation(async key => {
+      if (key.startsWith('reset|unanswered|')) throw new Error('marker read failed')
+      return get(key)
+    })
+    onDay(7)
+    expect(await check(env)).toMatchObject({ code: 'temporarily_unavailable' })
+  })
+
+  it('still returns the answer and reports a reset that neither key can save', async () => {
+    const { env, kv } = createEnv()
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    serverUnreachable()
+    await unansweredOnDays(env, [1])
+    kv.delete.mockRejectedValueOnce(new Error('record delete failed'))
+    const put = kv.put.getMockImplementation()!
+    kv.put.mockImplementation(async (key, value, opts) => {
+      if (key.startsWith('reset|unanswered|')) throw new Error('marker write failed')
+      return put(key, value, opts)
+    })
+    serverHasThePost()
+    onDay(2)
+    expect(await check(env)).toMatchObject({ verified: true, cached: false })
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/clearing .*unanswered days/i), expect.any(Error))
+  })
+
   it('still verifies when the record of unanswered days can\'t be cleared', async () => {
     const { env, kv } = createEnv()
     vi.spyOn(console, 'error').mockImplementation(() => {})

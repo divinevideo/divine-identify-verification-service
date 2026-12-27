@@ -83,8 +83,8 @@ async function countUnansweredDay(env: Bindings, key: string, platform: string, 
   }
 }
 
-// An answered check clears the count. Failing to clear it is logged and the
-// person still gets the answer; the record expires on its own.
+// A completed check still answers even if neither the clear nor its fallback
+// marker could be saved. KV cannot guarantee a reset during a write outage.
 async function forgetUnansweredDays(env: Bindings, key: string, platform: string): Promise<void> {
   try {
     await clearUnansweredDays(env.CACHE_KV, key)
