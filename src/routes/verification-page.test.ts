@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { schnorr } from '@noble/curves/secp256k1.js'
+import { bytesToHex, hexToBytes } from '@noble/curves/utils.js'
 import { MAX_BATCH_SIZE, renderVerifyHtml } from './verify'
+import { NOSTR_TOOLS_MODULE_PATH } from '../generated/vendor'
 import type { VerifyResult } from '../types'
 import { VALID_PLATFORMS } from '../utils/validation'
 
@@ -34,7 +37,7 @@ function loadInit() {
     section(html, 'function linkedAccountClaims(', '\n    init();'),
   ].join('\n')
   const deps = ['RELAYS', 'PUBKEY', 'API', 'VERIFY_BATCH_SIZE', 'WebSocket', 'setTimeout', 'clearTimeout',
-    'renderProfile', 'renderOtherIdentities', 'tryParseJSON', 'proofUrl', 'document', 'fetch']
+    'loadNostrTools', 'renderProfile', 'renderOtherIdentities', 'tryParseJSON', 'proofUrl', 'document', 'fetch']
   return (env: Record<string, unknown>) =>
     new Function(...deps, `${source}\nreturn init;`)(...deps.map(d => d === 'VERIFY_BATCH_SIZE' ? batchSize : env[d]))
 }
@@ -48,6 +51,8 @@ type Filter = { kinds: number[], authors: string[], limit?: number }
 type Relay = Array<Event | null> | { sendsAnyway: Array<Event | null> } | 'unreachable' | 'throws' | 'hangs' | 'refuses' | 'hangs-up'
 
 const GOOD_SIG = 'aa'.repeat(64)
+const BAD_SIG = 'bb'.repeat(64)
+const OTHER_PUBKEY = 'cd'.repeat(32)
 
 function relayEvent(kind: number, createdAt: number, tags: unknown, content = '', overrides: Partial<Event> = {}): Event {
   return { id: '11'.repeat(32), pubkey: PUBKEY, kind, created_at: createdAt, tags, content, sig: GOOD_SIG, ...overrides }
@@ -56,6 +61,7 @@ function relayEvent(kind: number, createdAt: number, tags: unknown, content = ''
 const settle = () => new Promise(resolve => setTimeout(resolve, 20))
 
 function harness(opts: {
+  pubkey?: string
   identityEvent?: Event | null
   profile?: Event | null
   // Per-relay answers; when set, each key is queried in order.
@@ -64,7 +70,10 @@ function harness(opts: {
   nip05Breaks?: boolean
   canonicalProof?: string
   canonicalIdentity?: string
+  noChecker?: boolean
+  verifyEvent?: (e: Event) => boolean
 }) {
+  const pubkey = opts.pubkey ?? PUBKEY
   const defaultEvents: Event[] = []
   if (opts.identityEvent) defaultEvents.push(opts.identityEvent)
   if (opts.profile) defaultEvents.push(opts.profile)
@@ -74,6 +83,8 @@ function harness(opts: {
   const steps: string[] = []
   const requests: string[] = []
   const relayRequests: Array<{ relay: string, filters: Filter[] }> = []
+  const checked: unknown[] = []
+  let checkerLoads = 0
   const closed: string[] = []
   const profiles: unknown[] = []
   const verifyBatches: number[] = []
@@ -118,11 +129,23 @@ function harness(opts: {
 
   const env: Record<string, unknown> = {
     RELAYS: Object.keys(relays),
-    PUBKEY,
+    PUBKEY: pubkey,
     API,
     WebSocket: StandInSocket,
     setTimeout: (fn: () => void, ms: number) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id },
     clearTimeout: (id: number) => { timers.delete(id) },
+    loadNostrTools: async () => {
+      checkerLoads++
+      if (opts.noChecker) throw new TypeError('Failed to fetch dynamically imported module')
+      return {
+        pure: {
+          verifyEvent: (e: Event) => {
+            checked.push(e)
+            return opts.verifyEvent ? opts.verifyEvent(e) : e.sig === GOOD_SIG
+          },
+        },
+      }
+    },
     renderProfile: (profile: unknown) => { profiles.push(profile); steps.push('header') },
     renderOtherIdentities: (results: Array<Record<string, unknown>>) => { rendered.push(results) },
     tryParseJSON: (s: unknown) => { try { return JSON.parse(s as string) } catch { return null } },
@@ -148,7 +171,7 @@ function harness(opts: {
   const fireTimers = () => {
     for (const [id, timer] of [...timers]) { timers.delete(id); timer.fn() }
   }
-  return { env, rendered, profiles, verifyBatches, listElement, steps, requests, relayRequests, closed, timers, fireTimers }
+  return { env, rendered, profiles, verifyBatches, listElement, steps, requests, relayRequests, checked, checkerLoads: () => checkerLoads, closed, timers, fireTimers }
 }
 
 const profileWith = (content: Record<string, unknown>, tags: unknown = [], createdAt = 100, overrides: Partial<Event> = {}): Event =>
@@ -429,6 +452,137 @@ describe('verification-link page: all verified identities', () => {
     expect(html).toContain(`var PUBKEY = '${PUBKEY}';`)
   })
 
+  it('ignores a newer identity event whose signature fails verification, for an older valid copy', async () => {
+    const init = loadInit()
+    const forged = identityEventWith([iTag('github', 'forged_user', 'g9')], 900, { sig: BAD_SIG })
+    const h = harness({
+      relays: {
+        'wss://one.example': [identityEventWith([iTag('github', 'real_user', 'g1')], 100)],
+        'wss://two.example': [forged],
+      },
+    })
+    await init(h.env)()
+    expect(h.checked).toContainEqual(forged)
+    expect(rows(h.rendered[0])).toEqual(['github:real_user'])
+  })
+
+  it('ignores a newer profile whose signature fails verification, for an older valid copy', async () => {
+    const init = loadInit()
+    const realProfile = profileWith({ name: 'Real Alice', nip05: 'real@divine.video' }, [], 100)
+    const forgedProfile = profileWith({ name: 'Fake Alice', nip05: 'fake@evil.example' }, [], 900, { sig: BAD_SIG })
+    const h = harness({
+      relays: {
+        'wss://one.example': [identityEventWith([iTag('github', 'octocat', 'g1')], 100), realProfile],
+        'wss://two.example': [forgedProfile],
+      },
+    })
+    await init(h.env)()
+    expect(h.checked).toContainEqual(forgedProfile)
+    expect(h.profiles).toEqual([realProfile])
+    expect(h.rendered[0][0]).toMatchObject({ platform: 'nip05', identity: 'real@divine.video' })
+  })
+
+  it('ignores events by another author or of an unexpected kind, even when newer and validly signed', async () => {
+    const init = loadInit()
+    const h = harness({
+      relays: {
+        'wss://one.example': [identityEventWith([iTag('github', 'real_user', 'g1')], 100)],
+        'wss://two.example': {
+          sendsAnyway: [
+            null,
+            identityEventWith([iTag('github', 'impostor', 'g2')], 900, { pubkey: OTHER_PUBKEY }),
+            relayEvent(3, 950, [iTag('github', 'wrong_kind', 'g3')]),
+          ],
+        },
+      },
+    })
+    await init(h.env)()
+    expect(rows(h.rendered[0])).toEqual(['github:real_user'])
+  })
+
+  it('uses nothing from relays when the signature checker fails to load', async () => {
+    const init = loadInit()
+    const h = harness({
+      relays: {
+        'wss://one.example': [
+          identityEventWith([iTag('github', 'octocat', 'g1')], 100),
+          profileWith({ name: 'Alice', nip05: 'alice@divine.video' }, [], 100),
+        ],
+      },
+      noChecker: true,
+    })
+    await init(h.env)()
+    expect(h.checkerLoads()).toBe(1)
+    expect(h.profiles).toEqual([null])
+    expect(h.rendered).toEqual([])
+    expect(h.requests).toEqual([])
+  })
+
+  it('does not load the signature checker when no relay returned any events', async () => {
+    const init = loadInit()
+    const h = harness({
+      relays: { 'wss://one.example': [], 'wss://two.example': 'unreachable' },
+      noChecker: true,
+    })
+    await init(h.env)()
+    expect(h.checkerLoads()).toBe(0)
+    expect(h.profiles).toEqual([null])
+    expect(h.rendered).toEqual([])
+  })
+
+  it('ignores an event when verifyEvent throws, without losing valid events beside it', async () => {
+    const init = loadInit()
+    const bad = identityEventWith([iTag('github', 'throws_user', 'g9')], 900, { id: 'ff'.repeat(32) })
+    const good = identityEventWith([iTag('github', 'good_user', 'g1')], 100, { id: '11'.repeat(32) })
+    const h = harness({
+      relays: {
+        'wss://one.example': [bad, good],
+      },
+      verifyEvent: (e: Event) => {
+        if (e.id === bad.id) throw new Error('malformed sig')
+        return e.sig === GOOD_SIG
+      },
+    })
+    await init(h.env)()
+    expect(rows(h.rendered[0])).toEqual(['github:good_user'])
+  })
+
+  it('verifies real Schnorr signatures with the shipped nostr-tools module and rejects forged, tampered and wrong-author events', async () => {
+    const vendor = await import('../../public/vendor/nostr-tools.mjs' as string) as { pure: { verifyEvent: (e: Event) => boolean } }
+    const secret = hexToBytes('11'.repeat(32))
+    const otherSecret = hexToBytes('22'.repeat(32))
+    const realPubkey = bytesToHex(schnorr.getPublicKey(secret))
+
+    async function sign(kind: number, createdAt: number, tags: string[][], content: string, key = secret): Promise<Event> {
+      const pubkey = bytesToHex(schnorr.getPublicKey(key))
+      const serialized = JSON.stringify([0, pubkey, createdAt, kind, tags, content])
+      const id = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(serialized))))
+      const sig = bytesToHex(schnorr.sign(hexToBytes(id), key))
+      return { id, pubkey, kind, created_at: createdAt, tags, content, sig }
+    }
+
+    const validIdentity = await sign(10011, 100, [iTag('github', 'real_user', 'g1')], '')
+    const validProfile = await sign(0, 100, [], JSON.stringify({ name: 'Real Alice' }))
+    const tamperedTags = { ...(await sign(10011, 200, [iTag('github', 'real_user', 'g1')], '')), tags: [iTag('github', 'tampered', 'g2')] }
+    const forgedSig = { ...(await sign(10011, 300, [iTag('github', 'forged', 'g3')], '')), sig: '00'.repeat(64) }
+    const wrongAuthor = await sign(10011, 400, [iTag('github', 'impostor', 'g4')], '', otherSecret)
+    const tamperedProfile = { ...(await sign(0, 500, [], JSON.stringify({ name: 'Real Alice' }))), content: JSON.stringify({ name: 'Tampered Alice' }) }
+
+    const init = loadInit()
+    const h = harness({
+      pubkey: realPubkey,
+      relays: {
+        'wss://one.example': [validIdentity, validProfile],
+        'wss://two.example': { sendsAnyway: [tamperedTags, forgedSig, wrongAuthor, tamperedProfile] },
+      },
+      verifyEvent: (e: Event) => vendor.pure.verifyEvent(e),
+    })
+    await init(h.env)()
+    expect(h.profiles).toHaveLength(1)
+    expect(h.profiles[0]).toMatchObject(validProfile)
+    expect(rows(h.rendered[0])).toEqual(['github:real_user'])
+  })
+
   it('links each account\'s proof with the post number the server resolved', async () => {
     const init = loadInit()
     const h = harness({
@@ -606,11 +760,53 @@ describe('verification-link page: values placed in links and images', () => {
   })
 })
 
-describe('verification-link page: scripts', () => {
-  it('loads no script from another site', () => {
+describe('verification-link page: loading nostr-tools', () => {
+  it('loads nostr-tools from the verifier itself and no script from another site', () => {
     const { html } = pageScript()
+    expect(NOSTR_TOOLS_MODULE_PATH).toMatch(/^\/vendor\/nostr-tools\.mjs\?v=[0-9a-f]{12}$/)
+    expect(html).toContain(`var NOSTR_TOOLS_URL = '${NOSTR_TOOLS_MODULE_PATH}';`)
     expect(html).not.toContain('esm.sh')
     expect(html).not.toMatch(/<script[^>]*\ssrc=/)
-    expect(html).not.toMatch(/\bimport\(/)
+    expect(html.match(/\bimport\(/g)).toHaveLength(1)
+  })
+
+  function loadLoader() {
+    const { html } = pageScript()
+    const source = section(html, 'var nostrToolsPromise = null;', '\n    // Asks one relay')
+    expect(source.match(/\bimport\(/g)).toHaveLength(1)
+    const addresses: string[] = []
+    const state = { available: false }
+    const importModule = async (address: string) => {
+      addresses.push(address)
+      if (!state.available) throw new TypeError(`Failed to fetch dynamically imported module: ${address}`)
+      return { address }
+    }
+    const loadNostrTools = new Function('importModule', 'NOSTR_TOOLS_URL',
+      `${source.replace(/\bimport\(/g, 'importModule(')}\nreturn loadNostrTools;`)(importModule, '/vendor/nostr-tools.mjs?v=1')
+    return { loadNostrTools: loadNostrTools as () => Promise<{ address: string }>, state, addresses }
+  }
+
+  it('tries again at a new address after an import fails', async () => {
+    const l = loadLoader()
+    await expect(l.loadNostrTools()).rejects.toThrow('Failed to fetch')
+    await expect(l.loadNostrTools()).rejects.toThrow('Failed to fetch')
+
+    l.state.available = true
+    const tools = await l.loadNostrTools()
+    expect(l.addresses).toEqual([
+      '/vendor/nostr-tools.mjs?v=1',
+      '/vendor/nostr-tools.mjs?v=1&retry=1',
+      '/vendor/nostr-tools.mjs?v=1&retry=2',
+    ])
+    expect(tools).toEqual({ address: '/vendor/nostr-tools.mjs?v=1&retry=2' })
+  })
+
+  it('keeps a successful import', async () => {
+    const l = loadLoader()
+    l.state.available = true
+    const first = await l.loadNostrTools()
+    const second = await l.loadNostrTools()
+    expect(second).toBe(first)
+    expect(l.addresses).toEqual(['/vendor/nostr-tools.mjs?v=1'])
   })
 })

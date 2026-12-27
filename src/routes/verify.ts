@@ -13,6 +13,7 @@ import { getCountedSignIn } from '../oauth/signin-records'
 import { blueskySignInAccount, signInAccountStillMatches } from '../oauth/signin-account'
 import { tidyClaim } from '../utils/tidy-claim'
 import { setPagePolicy } from '../content-security-policy'
+import { NOSTR_TOOLS_MODULE_PATH } from '../generated/vendor'
 
 const verify = new Hono<{ Bindings: Bindings }>()
 
@@ -1033,6 +1034,8 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
     var CURRENT_IDENTITY = '${esc(identity)}';
     var API = '${esc(apiOrigin)}';
     var RELAYS = ['wss://relay.divine.video', 'wss://relay.damus.io', 'wss://relay.primal.net'];
+    // The verifier serves this itself (public/vendor), built from the pinned nostr-tools.
+    var NOSTR_TOOLS_URL = '${NOSTR_TOOLS_MODULE_PATH}';
     var VERIFY_BATCH_SIZE = ${MAX_BATCH_SIZE};
     var PLATFORM_LABELS = ${JSON.stringify(PLATFORM_LABELS)};
     var DISCORD_MESSAGE_LINK_HOSTS = ${JSON.stringify(MESSAGE_LINK_HOSTS)};
@@ -1102,6 +1105,20 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
       return icons[platform] || '';
     }
 
+    var nostrToolsPromise = null;
+    var nostrToolsFailures = 0;
+
+    async function loadNostrTools() {
+      if (!nostrToolsPromise) {
+        // A browser can keep a failed module load and return it again for the
+        // same address, so each try after a failure asks for a new one.
+        nostrToolsPromise = import(nostrToolsFailures ? NOSTR_TOOLS_URL + '&retry=' + nostrToolsFailures : NOSTR_TOOLS_URL);
+        // Forget a failed import so the next call imports again.
+        nostrToolsPromise.catch(function() { nostrToolsPromise = null; nostrToolsFailures++; });
+      }
+      return await nostrToolsPromise;
+    }
+
     // Asks one relay, in one request, for the person's identity event (kind
     // 10011) and profile (kind 0). Resolves with the events it sent once it
     // says it has sent them all; rejects if it can't be reached, refuses,
@@ -1167,6 +1184,20 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
     function newerEvent(a, b) {
       if (!a) return b;
       return b.created_at > a.created_at || (b.created_at === a.created_at && b.id < a.id) ? b : a;
+    }
+
+    // Accepts only a kind 10011 or kind 0 event authored by pubkey whose
+    // signature verifies. Anything malformed, forged or from another author is ignored.
+    function isValidRelayEvent(event, pubkey, verifyEvent) {
+      if (!event || typeof event !== 'object') return false;
+      if (event.pubkey !== pubkey) return false;
+      if (event.kind !== 10011 && event.kind !== 0) return false;
+      if (typeof event.created_at !== 'number' || !isFinite(event.created_at) || typeof event.id !== 'string') return false;
+      try {
+        return Boolean(verifyEvent(event));
+      } catch(e) {
+        return false;
+      }
     }
 
     function tryParseJSON(s) {
@@ -1286,23 +1317,32 @@ export function renderVerifyHtml(result: VerifyResult, platform: string, identit
       return claims;
     }
 
-    // Main: fetch the newest profile and linked accounts across all relays, and check them
+    // Main: fetch the newest verified profile and linked accounts across all
+    // relays, and check the linked accounts.
     async function init() {
       var answers = await Promise.all(RELAYS.map(function(relay) {
         return fetchRelayEvents(relay, PUBKEY).catch(function() { return null; });
       }));
       var identityEvent = null;
       var profile = null;
-      for (var i = 0; i < answers.length; i++) {
-        var answer = answers[i];
-        if (!answer) continue;
-        for (var j = 0; j < answer.length; j++) {
-          var e = answer[j];
-          if (!e || typeof e !== 'object') continue;
-          if (e.pubkey !== PUBKEY || (e.kind !== 10011 && e.kind !== 0)) continue;
-          if (typeof e.created_at !== 'number' || !isFinite(e.created_at) || typeof e.id !== 'string') continue;
-          if (e.kind === 10011) identityEvent = newerEvent(identityEvent, e);
-          else profile = newerEvent(profile, e);
+      if (answers.some(function(answer) { return answer && answer.length > 0; })) {
+        var verifyEvent = null;
+        try {
+          verifyEvent = (await loadNostrTools()).pure.verifyEvent;
+          if (typeof verifyEvent !== 'function') throw new Error('missing verifyEvent');
+        } catch(e) {
+          renderProfile(null);
+          return;
+        }
+        for (var i = 0; i < answers.length; i++) {
+          var answer = answers[i];
+          if (!answer) continue;
+          for (var j = 0; j < answer.length; j++) {
+            var e = answer[j];
+            if (!isValidRelayEvent(e, PUBKEY, verifyEvent)) continue;
+            if (e.kind === 10011) identityEvent = newerEvent(identityEvent, e);
+            else profile = newerEvent(profile, e);
+          }
         }
       }
       renderProfile(profile);
