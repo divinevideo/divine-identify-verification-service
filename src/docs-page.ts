@@ -64,6 +64,9 @@ Authorization: Nostr &lt;base64 NIP-98 event&gt;</pre>
   const confirmationHealthNote = confirmationGateOn
     ? ', and <code>confirmation_gate</code>: the Confirmation gate mode in effect'
     : ''
+  const confirmationConfirmedRow = confirmationGateOn
+    ? '\n        <tr><td><code>confirmed</code></td><td>boolean?</td><td>Only when <code>verified</code> is <code>true</code> and Divine Confirmation access could be checked: <code>true</code> if the pubkey holds Divine Confirmation (standalone or via Supporter), <code>false</code> if it is an unpaid linked account. Omitted when <code>verified</code> is <code>false</code> or when the access check is unavailable.</td></tr>'
+    : ''
   const tiktokOAuthHistoryNote = hasTikTok && !tiktokOAuthEnabled && !tiktokLinksOff
     ? ' Existing TikTok OAuth verifications remain recognized.'
     : ''
@@ -201,7 +204,7 @@ Content-Type: application/json
       <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Type</th><th>Description</th></tr>
-        <tr><td><code>verified</code></td><td>boolean</td><td><code>true</code> if proof post contains the npub and the author matches</td></tr>
+        <tr><td><code>verified</code></td><td>boolean</td><td><code>true</code> if proof post contains the npub and the author matches</td></tr>${confirmationConfirmedRow}
         <tr><td><code>error</code></td><td>string?</td><td>Error message (only when <code>verified</code> is <code>false</code>)</td></tr>
         <tr><td><code>code</code></td><td>string?</td><td>Stable machine-readable reason the claim isn't verified. <code>temporarily_unavailable</code> means the claim couldn't be checked right now (the platform didn't answer, or the per-person or per-platform check limit was hit), not that it was rejected: try again in a few minutes. <code>signin_expired</code> means no sign-in currently counts for an account linked by signing in (proof <code>oauth</code>): it lapsed, was unlinked, was never confirmed, never happened, or sign-in links for that platform are switched off.${confirmationExpiredNote} On Bluesky it also means no identity-link record was found on the account. <code>signin_account_changed</code> means the handle no longer points to the account that signed in (it was deleted, or now points to another account), or that account is no longer active. On Bluesky, when the handle points to another account, a proof post or identity-link record on that account is checked before this answer, and verifies the claim as usual. A verification of that claim remembered from the last 24 hours also counts. <code>signin_account_changed</code> also means, for a YouTube sign-in claimed by handle, that the claim spells the handle differently from the sign-in, beyond the letter case of A to Z. Apps can offer sign-in for either, where <code>GET /platforms</code> reports <code>oauth: true</code> for that platform. Discord values: <code>discord_invalid_proof_format</code>, <code>discord_dm_link</code>, <code>discord_channel_link</code>, <code>discord_invite_refused</code>, <code>discord_not_configured</code>, <code>discord_bot_no_access</code>, <code>discord_message_not_found</code>, <code>discord_api_error</code>, <code>discord_author_mismatch</code>, <code>discord_message_content_unavailable</code>, <code>discord_npub_not_in_message</code>.</td></tr>
         <tr><td><code>canonical_proof</code></td><td>string?</td><td>Only when <code>verified</code> is <code>true</code> and the proof was resolved to a simpler stable form: a pasted post link was reduced to the part the check uses, or a TikTok link or share link to its post number. Publish this instead of the proof you sent.</td></tr>

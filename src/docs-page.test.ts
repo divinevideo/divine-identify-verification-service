@@ -171,6 +171,7 @@ describe('landing page after the move', () => {
   it('documents the field, the two codes, the access route, the held-back link and the health mode while the gate is on', async () => {
     const html = await (await get('/docs', { CONFIRMATION_GATE: 'on' })).text()
     for (const term of CONFIRMATION_TERMS) expect(html).toContain(term)
+    expect(html).toContain('<tr><td><code>confirmed</code></td><td>boolean?</td>')
     expect(html).toContain('An otherwise valid link made while Confirmation was required stops counting while its owner lacks Divine Confirmation. It counts again when access returns, without signing in again.')
     expect(html).not.toContain('\u2014')
   })

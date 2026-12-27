@@ -1,6 +1,6 @@
 // ABOUTME: Tests /verify with the Confirmation gate on, or for an account listed in CONFIRMATION_REQUIRED: a sign-in link saved
 // ABOUTME: while Confirmation was required, whose owner lacks it, tries the free routes first, then answers
-// ABOUTME: exactly as a lapsed link does, so /verify never says whether the owner has Confirmation.
+// ABOUTME: exactly as a lapsed link does, so held-back sign-in failures never reveal Confirmation status.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import worker from '../index'
 import type { Bindings } from '../types'
@@ -122,10 +122,16 @@ describe.each(ROUTES)('%s, gate on', (_route, check) => {
     expect(answer).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
   })
 
-  it.each(ACCOUNTS)('%s: an unmarked record counts with no fetch', async (platform, identity) => {
-    const { env, store } = makeEnv(); markedRecord(store, platform, identity, { marked: false })
+  it.each(ACCOUNTS)('%s: an unmarked record counts even without access, and makes no fetch when access is unconfigured', async (platform, identity) => {
+    const { env, store } = makeEnv(); markedRecord(store, platform, identity, { marked: false }); access('no')
     const answer = await check(env, platform, identity, 'oauth')
-    expect(answer.verified).toBe(true)
+    expect(answer).toMatchObject({ verified: true, confirmed: false })
+
+    const unconfigured = makeEnv({ CONFIRMATION_ACCESS_URL: undefined, CONFIRMATION_ACCESS_TOKEN: undefined })
+    markedRecord(unconfigured.store, platform, identity, { marked: false })
+    fetchMock.mockClear()
+    const plain = await check(unconfigured.env, platform, identity, 'oauth')
+    expect(plain.verified).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -218,10 +224,16 @@ describe('gate on, edge cases', () => {
     expect(answer.verified).toBe(true)
   })
 
-  it.each(['off', 'shadow', undefined] as const)('gate %j: a marked record counts with no fetch at all', async (gate) => {
-    const { env, store } = makeEnv({ CONFIRMATION_GATE: gate }); markedRecord(store, 'twitter', 'jack')
+  it.each(['off', 'shadow', undefined] as const)('gate %j: a marked record counts even without access, and makes no fetch when access is unconfigured', async (gate) => {
+    const { env, store } = makeEnv({ CONFIRMATION_GATE: gate }); markedRecord(store, 'twitter', 'jack'); access('no')
     const answer = await single(env, 'twitter', 'jack', 'oauth')
-    expect(answer.verified).toBe(true)
+    expect(answer).toMatchObject({ verified: true, confirmed: false })
+
+    const unconfigured = makeEnv({ CONFIRMATION_GATE: gate, CONFIRMATION_ACCESS_URL: undefined, CONFIRMATION_ACCESS_TOKEN: undefined })
+    markedRecord(unconfigured.store, 'twitter', 'jack')
+    fetchMock.mockClear()
+    const plain = await single(unconfigured.env, 'twitter', 'jack', 'oauth')
+    expect(plain.verified).toBe(true)
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -372,8 +384,8 @@ describe('gate off, listed account', () => {
     ])
 
     expect(results[0]).toMatchObject({ verified: false, code: 'signin_expired', error: LAPSED_MESSAGE })
-    expect(results[1]).toMatchObject({ verified: true, method: 'oauth' })
-    expect(accessUrls()).toEqual([`${ACCESS_URL}/${PUBKEY}`])
+    expect(results[1]).toMatchObject({ verified: true, method: 'oauth', confirmed: false })
+    expect(accessUrls().sort()).toEqual([`${ACCESS_URL}/${PUBKEY}`, `${ACCESS_URL}/${OTHER}`])
   })
 })
 
