@@ -13,6 +13,8 @@ async function page(load = async () => tools) {
   const end = html.indexOf('async function activateSigner(', start)
   expect(start).toBeGreaterThan(0)
   expect(end).toBeGreaterThan(start)
+  const accountSetter = html.slice(html.indexOf('function setAccountInputValue(value)'), html.indexOf('function inferLoginQueryPubkey(params)'))
+  const proofInputs = html.slice(html.indexOf('function updateProofInputs()'), html.indexOf('function tryMakeUrl(input)'))
   const panel = { hidden: true }
   const text = { value: '', select: vi.fn() }
   const account = { value: key }
@@ -24,12 +26,16 @@ async function page(load = async () => tools) {
     'verify-pubkey-input': account,
     'proof-platform-select': platform,
     'proof-invite': invite,
+    'proof-identity-input': {},
+    'proof-label': {},
+    'proof-proof-input': {},
+    'proof-helper': {},
   }
   for (const id of [...Object.keys(fields), 'copy-proof-post']) expect(html).toContain('id="' + id + '"')
   expect(html).toContain("getElementById('copy-proof-post').addEventListener('click', copyProofPost)")
   const writeText = vi.fn()
   const create = new Function('document', 'navigator', 'loadNostrTools', 'setStatus', 'clearStatus', 'signerPubkeyHex',
-    'activeSigner', 'activeSignerSource', html.slice(start, end) + '\nreturn {updateProofPost, copyProofPost}')
+    'activeSigner', 'activeSignerSource', html.slice(start, end) + accountSetter + proofInputs + '\nreturn {updateProofPost, copyProofPost, setAccountInputValue, updateProofInputs}')
   const bind = (signedIn = true) => create(
     { getElementById: (id: string) => fields[id] }, { clipboard: { writeText } }, load,
     vi.fn(), vi.fn(), key, signedIn ? {} : null, signedIn ? 'browser' : null,
@@ -66,10 +72,23 @@ describe('Suggested proof post', () => {
     await signed.updateProofPost()
     expect(h.panel.hidden).toBe(false)
     h.platform.value = 'instagram'
-    await signed.updateProofPost()
+    // A returning sign-in sets the platform and updates inputs without firing change.
+    signed.updateProofInputs()
     await signed.copyProofPost()
     expect(h.panel.hidden).toBe(true)
     expect(h.text.value).toBe('')
+    expect(h.writeText).not.toHaveBeenCalled()
+  })
+
+  it('clears an existing preview when a signer supplies a different account at sign-in start', async () => {
+    const h = await page()
+    const signed = h.bind()
+    await signed.updateProofPost()
+    expect(h.panel.hidden).toBe(false)
+    signed.setAccountInputValue('22'.repeat(32))
+    expect(h.panel.hidden).toBe(true)
+    expect(h.text.value).toBe('')
+    await signed.copyProofPost()
     expect(h.writeText).not.toHaveBeenCalled()
   })
 

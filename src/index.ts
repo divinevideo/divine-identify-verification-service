@@ -568,7 +568,6 @@ ${SHARED_PAGE_SCRIPT}
       signerPubkeyHex = pubkey;
       setAccountInputValue(pubkey);
       updateSignerSummary();
-      updateProofPost();
       if (previousSigner && previousSigner !== signer) {
         await maybeCloseSigner(previousSigner);
       }
@@ -781,6 +780,7 @@ ${SHARED_PAGE_SCRIPT}
       const inputEl = document.getElementById('verify-pubkey-input');
       if (!inputEl) return;
       inputEl.value = value;
+      updateProofPost();
     }
 
     function inferLoginQueryPubkey(params) {
@@ -1132,6 +1132,7 @@ ${SHARED_PAGE_SCRIPT}
     }
 
     function updateProofInputs() {
+      updateProofPost();
       const platform = document.getElementById('proof-platform-select').value;
       const identityInput = document.getElementById('proof-identity-input');
       const proofLabel = document.getElementById('proof-label');
@@ -2324,7 +2325,6 @@ ${SHARED_PAGE_SCRIPT}
     document.getElementById('cancel-nostr-connect-btn').addEventListener('click', cancelNostrConnect);
     document.getElementById('oauth-platform-select').addEventListener('change', updateOAuthInputs);
     document.getElementById('proof-invite').addEventListener('change', updateProofPost);
-    document.getElementById('proof-platform-select').addEventListener('change', updateProofPost);
     document.getElementById('copy-proof-post').addEventListener('click', copyProofPost);
     document.getElementById('proof-platform-select').addEventListener('change', updateProofInputs);
     document.getElementById('oauth-start-btn').addEventListener('click', startOAuthVerification);

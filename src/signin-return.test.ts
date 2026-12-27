@@ -52,7 +52,7 @@ async function loadSignInStart() {
     scriptBetween(html, 'async function startOAuthVerification()', 'async function verifySingleHere()'),
     scriptBetween(html, 'const PENDING_SIGN_IN_KEY', "// Shown instead of publishing when the current list couldn't be read"),
   ].join('\n')
-  const deps = ['window', 'localStorage', 'fetch', 'API', 'setStatus', 'clearStatus', 'setButtonLoading', 'document', 'activeSigner', 'activeSignerSource', 'crypto', 'btoa']
+  const deps = ['window', 'localStorage', 'fetch', 'API', 'setStatus', 'clearStatus', 'setButtonLoading', 'document', 'activeSigner', 'activeSignerSource', 'crypto', 'btoa', 'updateProofPost']
   return (env: Record<string, unknown>) =>
     new Function(...deps, `${source}\nreturn { startOAuthVerification, startCheckFor, confirmBindingFor, setAccountInputValue };`)(...deps.map(d => env[d]))
 }
@@ -101,6 +101,7 @@ function startHarness(opts: { refusePending?: boolean, blockStorage?: boolean } 
     document: { getElementById: (id: string) => fields[id] ?? null },
     activeSigner: { getPublicKey: async () => PUBKEY, signEvent: async () => ({}) },
     activeSignerSource: 'keycast',
+    updateProofPost: () => {},
     crypto,
     btoa,
   }
@@ -947,6 +948,7 @@ describe('starting a sign-in from the page', () => {
       document: { getElementById: (id: string) => (id === 'verify-pubkey-input' ? accountBox : null) },
       setStatus: () => {},
       updateSignerSummary: () => {},
+      updateProofPost: () => {},
       npubToHex: () => { throw new Error('not an npub') },
     }
     const deps = Object.keys(env)
