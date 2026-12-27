@@ -6,6 +6,7 @@ import { fakeRelays, type FakeRelay } from '../contract/harness'
 import { oauthVerificationKey } from '../oauth/state'
 import { DIVINE_RELAY } from '../verified/linked-accounts'
 import { cacheKey, putCached } from '../utils/cache'
+import { hexToNpub } from '../utils/npub'
 import { MAX_LIST_CLAIMS } from './verified'
 import type { Bindings } from '../types'
 import type { SignedNostrEvent } from '../utils/nostr-event'
@@ -264,15 +265,26 @@ describe('GET /verified/:pubkey', () => {
     expect(body.verifications).toMatchObject([{ platform: 'bluesky', method: 'identity_link', proof_url: null }])
   })
 
-  it('answers 503 in the old shape when storage fails during the check', async () => {
+  it('answers 503 in the old shape when sign-in storage fails during the check', async () => {
     const { env } = envWith()
     const failing = { ...(env.CACHE_KV as object), get: async () => { throw new Error('kv down') } } as unknown as KVNamespace
-    relaysWith(await signedList([['i', 'github:alice', '1']]))
+    relaysWith(await signedList([['i', 'twitter:alice', 'oauth']]))
     const res = await get({ ...env, CACHE_KV: failing }, `/verified/${PK}`)
     expect(res.status).toBe(503)
     expect(await res.json()).toEqual({
       error: { code: 'temporarily_unavailable', message: 'linked accounts could not be read right now, try again shortly' },
     })
+  })
+
+  it('still checks a proof post when reading the result cache fails', async () => {
+    const { env } = envWith()
+    const failing = { ...(env.CACHE_KV as object), get: async () => { throw new Error('kv down') } } as unknown as KVNamespace
+    const gistFetch = vi.fn(async () => new Response(`verifying ${hexToNpub(PK)}`, { status: 200 })) as unknown as typeof fetch
+    fakeRelays([relay(DIVINE_RELAY, [await signedList([['i', 'github:alice', 'abc123']])]), relay(DAMUS), relay(PRIMAL)], gistFetch)
+    const res = await get({ ...env, CACHE_KV: failing }, `/verified/${PK}`)
+    expect(res.status).toBe(200)
+    const body = await res.json() as Answer
+    expect(body.verifications).toMatchObject([{ platform: 'github', identity: 'alice', method: 'proof-post' }])
   })
 
   it('answers 503 in the old shape when the request cannot be counted', async () => {
