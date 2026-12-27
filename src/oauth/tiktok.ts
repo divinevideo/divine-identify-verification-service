@@ -8,11 +8,9 @@ const TIKTOK_AUTH_URL = 'https://www.tiktok.com/v2/auth/authorize/'
 const TIKTOK_TOKEN_URL = 'https://open.tiktokapis.com/v2/oauth/token/'
 const TIKTOK_USER_URL = 'https://open.tiktokapis.com/v2/user/info/'
 
-// We need the user's @username to confirm account ownership. Per TikTok's
-// Login Kit, `username` is gated behind the `user.info.profile` scope;
-// `user.info.basic` alone only returns display_name/avatar, which would make
-// every verification fail. Both scopes must also be enabled for the app in the
-// TikTok developer portal. Scopes are sent comma-separated.
+// Login Kit requires user.info.basic for the app-specific open_id.
+// The username we verify is available through user.info.profile.
+// Both scopes must be enabled for the app in the TikTok developer portal.
 const TIKTOK_SCOPE = 'user.info.basic,user.info.profile'
 
 // The enable flag is the operator's assertion that the configured TikTok app is
@@ -116,8 +114,7 @@ export async function handleTikTokCallback(
     return { success: false, returnUrl: state.returnUrl, error: 'No access token in TikTok response' }
   }
 
-  // Fetch user info
-  const userResponse = await fetch(`${TIKTOK_USER_URL}?fields=open_id,display_name,username`, {
+  const userResponse = await fetch(`${TIKTOK_USER_URL}?fields=open_id,username`, {
     headers: { 'Authorization': `Bearer ${tokenData.access_token}` },
   })
 
@@ -125,7 +122,7 @@ export async function handleTikTokCallback(
     return { success: false, returnUrl: state.returnUrl, error: 'Failed to fetch TikTok user info' }
   }
 
-  let userData: { data?: { user?: { open_id?: string; username?: string; display_name?: string } } }
+  let userData: { data?: { user?: { open_id?: string; username?: string } } }
   try {
     userData = await userResponse.json() as typeof userData
   } catch {
