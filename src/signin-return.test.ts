@@ -93,7 +93,7 @@ function startHarness(opts: { refusePending?: boolean, blockStorage?: boolean } 
     },
     fetch: async (url: string, init: RequestInit) => {
       posts.push({ url, body: JSON.parse(String(init.body)), method: String(init.method) })
-      return new Response(JSON.stringify({ url: 'https://twitter.com/i/oauth2/authorize?state=s' }), { status: 200 })
+      return new Response(JSON.stringify({ url: 'https://x.com/i/oauth2/authorize?state=s' }), { status: 200 })
     },
     setStatus: (id: string, msg: string, type: string) => { statuses.push([id, msg, type]) },
     clearStatus: () => {},
@@ -840,7 +840,7 @@ describe('starting a sign-in from the page', () => {
     expect(saved.startSecret).toMatch(/^[A-Za-z0-9_-]{43}$/)
     expect(saved.startCheck).toBe(body.start_check)
     expect(saved.signer).toBe('keycast')
-    expect(h.departures.map(d => d.url)).toEqual(['https://twitter.com/i/oauth2/authorize?state=s'])
+    expect(h.departures.map(d => d.url)).toEqual(['https://x.com/i/oauth2/authorize?state=s'])
     // The secret stays in this browser: only its hash goes to the verifier.
     expect(Object.keys(body).sort()).toEqual(['pubkey', 'return_url', 'start_check'])
     expect(JSON.stringify(h.posts)).not.toContain(saved.startSecret)

@@ -154,7 +154,7 @@ describe('the sign-in browser cookie is gone', () => {
     const returnUrl = 'https://verifyer.divine.video/#verify-here'
     const res = await app.request(`https://verifyer.divine.video/auth/twitter/start?pubkey=${PUBKEY}&return_url=${encodeURIComponent(returnUrl)}`, {}, env)
     expect(res.status).toBe(302)
-    expect(res.headers.get('Location')).toMatch(/^https:\/\/twitter\.com\/i\/oauth2\/authorize\?/)
+    expect(res.headers.get('Location')).toMatch(/^https:\/\/x\.com\/i\/oauth2\/authorize\?/)
     const state = JSON.parse((await env.CACHE_KV.get(oauthStateKey(stateIdFrom('twitter', res.headers.get('Location') as string, {})))) as string)
     expect(state.returnUrl).toBe(returnUrl)
   })

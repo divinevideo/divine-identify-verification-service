@@ -4,9 +4,9 @@ import { storeOAuthState, getOAuthState, deleteOAuthState } from './state'
 import { holdSignIn } from './signin-records'
 import { signInLinksAreOff } from './signin-switch'
 
-const TWITTER_AUTH_URL = 'https://twitter.com/i/oauth2/authorize'
-const TWITTER_TOKEN_URL = 'https://api.twitter.com/2/oauth2/token'
-const TWITTER_USER_URL = 'https://api.twitter.com/2/users/me'
+const TWITTER_AUTH_URL = 'https://x.com/i/oauth2/authorize'
+const TWITTER_TOKEN_URL = 'https://api.x.com/2/oauth2/token'
+const TWITTER_USER_URL = 'https://api.x.com/2/users/me'
 
 // Sign-in only works end to end when every credential is set: the start step
 // needs the client ID and redirect base, and the callback's token exchange
@@ -88,6 +88,7 @@ export async function handleTwitterCallback(
     },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
+      client_id: env.TWITTER_CLIENT_ID,
       code,
       redirect_uri: redirectUri,
       code_verifier: state.codeVerifier,

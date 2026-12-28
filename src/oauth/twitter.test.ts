@@ -109,8 +109,15 @@ describe('handleTwitterCallback', () => {
     expect(JSON.parse(value)).toMatchObject({
       platform: 'twitter', identity: 'CreatorX', pubkey: PUBKEY, verified: true, method: 'oauth',
     })
-    // Reads identity from the /2/users/me endpoint.
-    expect(fetchMock.mock.calls[1][0]).toBe('https://api.twitter.com/2/users/me')
+    const [endpoint, request] = fetchMock.mock.calls[0]
+    expect(endpoint).toBe('https://api.x.com/2/oauth2/token')
+    expect(request.method).toBe('POST')
+    expect(request.body.get('client_id')).toBe('test-client-id')
+    expect(request.body.get('redirect_uri')).toBe('https://verifier.divine.video/auth/twitter/callback')
+    expect(request.body.get('code_verifier')).toBe('test-verifier')
+    expect(request.body.has('client_secret')).toBe(false)
+    expect(request.headers.Authorization).toBe('Basic ' + btoa('test-client-id:test-client-secret'))
+    expect(fetchMock.mock.calls[1][0]).toBe('https://api.x.com/2/users/me')
   })
 
   it('keeps the user ID with the sign-in, and signs in without one when it is missing or not a string', async () => {

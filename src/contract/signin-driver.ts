@@ -67,8 +67,8 @@ export async function startTwitter(env: TargetEnv, pubkey: string, startCheck: s
 export function stubTwitterCallback() {
   vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input)
-    if (url === 'https://api.twitter.com/2/oauth2/token') return json({ access_token: 'synthetic-token' })
-    if (url.startsWith('https://api.twitter.com/2/users/me')) return json({ data: { id: '1', username: 'synthetic-user' } })
+    if (url === 'https://api.x.com/2/oauth2/token') return json({ access_token: 'synthetic-token' })
+    if (url.startsWith('https://api.x.com/2/users/me')) return json({ data: { id: '1', username: 'synthetic-user' } })
     throw new Error(`Unexpected platform fetch: ${url}`)
   }))
 }
