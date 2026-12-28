@@ -166,14 +166,24 @@ describe('serving the module', () => {
     }
   })
 
-  it('has every nostr-tools function the landing page calls', async () => {
-    const html = await (await worker.fetch('http://localhost/', { headers: { accept: 'text/html' } })).text()
+  it('has every nostr-tools function the landing page and verification-link page call', async () => {
+    const landingRes = await worker.fetch('http://localhost/', { headers: { accept: 'text/html' } })
+    const verifyRes = await worker.fetch(`http://localhost/verify/twitter/synthetic/oauth?pubkey=${PUBKEY}`, { headers: { accept: 'text/html' } })
+    expect(landingRes.status).toBe(200)
+    expect(landingRes.headers.get('content-type')).toMatch(/^text\/html\b/)
+    expect(verifyRes.status).toBe(200)
+    expect(verifyRes.headers.get('content-type')).toMatch(/^text\/html\b/)
+    const landingHtml = await landingRes.text()
+    const verifyHtml = await verifyRes.text()
     const tools = await import(pathToFileURL(MODULE_FILE).href)
-    const called = [...new Set([...html.matchAll(/\.(nip19|nip46|pure)\.(\w+)/g)].map(m => m[0].slice(1)))]
-    expect(called.length).toBeGreaterThan(0)
-    for (const name of called) {
-      const [group, fn] = name.split('.')
-      expect(tools[group]?.[fn], name).toBeDefined()
+    for (const [label, html] of [['landing page', landingHtml], ['verification-link page', verifyHtml]]) {
+      expect(html, label).toContain(NOSTR_TOOLS_MODULE_PATH)
+      const called = [...new Set([...html.matchAll(/\.(nip19|nip46|pure)\.(\w+)/g)].map(m => m[0].slice(1)))]
+      expect(called.length, label).toBeGreaterThan(0)
+      for (const name of called) {
+        const [group, fn] = name.split('.')
+        expect(tools[group]?.[fn], `${label}: ${name}`).toBeDefined()
+      }
     }
   })
 
