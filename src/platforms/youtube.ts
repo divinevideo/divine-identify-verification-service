@@ -2,18 +2,6 @@ import { fetchFromPlatform, PlatformUnavailableError, readJson, throwIfUnanswere
 import { parseYouTubeIdentity } from '../utils/youtube-identity'
 import { lookUpYouTubeHandle } from './youtube-handle'
 
-interface YouTubeVideoSnippet {
-  snippet?: {
-    channelId?: string
-    description?: string
-    channelTitle?: string
-  }
-}
-
-interface YouTubeVideoResponse {
-  items?: YouTubeVideoSnippet[]
-}
-
 // The 403 reasons Google's core API error reference (youtube/v3/docs/core_errors)
 // gives for a used-up quota, rate or usage limit. They say nothing about the
 // proof, so the check couldn't be done (#108). A missing or private video is a
@@ -85,21 +73,29 @@ export class YouTubeVerifier implements PlatformVerifier {
       return { verified: false, error: `YouTube API error: ${response.status}` }
     }
 
-    const data = await readJson<YouTubeVideoResponse>(response, this.label)
-    if (data === undefined) {
+    const raw = await readJson<unknown>(response, this.label)
+    if (raw === undefined) {
       return { verified: false, error: 'Invalid JSON response from YouTube API' }
     }
-
-    if (!data.items || data.items.length === 0) {
+    const items = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as { items?: unknown }).items
+      : undefined
+    if (!Array.isArray(items) || items.length === 0) {
       return { verified: false, error: 'Video not found' }
     }
 
-    const snippet = data.items[0].snippet
+    const first = items[0]
+    const rawSnippet = first && typeof first === 'object' && !Array.isArray(first)
+      ? (first as { snippet?: unknown }).snippet
+      : undefined
+    const snippet = rawSnippet && typeof rawSnippet === 'object' && !Array.isArray(rawSnippet)
+      ? rawSnippet as { channelId?: unknown; description?: unknown }
+      : null
     if (!snippet) {
       return { verified: false, error: 'Video snippet not available' }
     }
 
-    const channelId = snippet.channelId || ''
+    const channelId = typeof snippet.channelId === 'string' ? snippet.channelId : ''
     if (!channelId) {
       return { verified: false, error: 'Unable to determine video channel' }
     }
@@ -111,7 +107,7 @@ export class YouTubeVerifier implements PlatformVerifier {
 
     // The handle is resolved only after the npub is found: a claim whose video
     // doesn't carry the npub then costs one API quota unit (the video fetch), not two.
-    const description = snippet.description || ''
+    const description = typeof snippet.description === 'string' ? snippet.description : ''
     if (!description.includes(npub)) {
       return { verified: false, error: 'npub not found in video description' }
     }

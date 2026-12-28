@@ -96,21 +96,28 @@ export class MastodonVerifier implements PlatformVerifier {
       return { verified: false, error: `Mastodon API error: ${response.status}` }
     }
 
-    const status = await readJson<{ account?: { acct?: string }; content?: string }>(response, this.label)
-    if (status === undefined) {
+    const raw = await readJson<unknown>(response, this.label)
+    if (raw === undefined) {
       return { verified: false, error: 'Invalid JSON response from Mastodon' }
     }
+    const status = raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? raw as { account?: unknown; content?: unknown }
+      : null
 
     // The author must be the claimed account on this server. Servers also show
     // posts from other servers, whose authors may share the bare username but have
     // an acct of username@their-server; a local author's acct is the username.
-    const acct = status.account?.acct?.toLowerCase()
+    const rawAccount = status?.account
+    const rawAcct = rawAccount && typeof rawAccount === 'object' && !Array.isArray(rawAccount)
+      ? (rawAccount as { acct?: unknown }).acct
+      : undefined
+    const acct = typeof rawAcct === 'string' ? rawAcct.toLowerCase() : undefined
     if (acct !== user.toLowerCase()) {
       return { verified: false, error: 'Status author does not match claimed identity' }
     }
 
     // Check the post content for the npub
-    if (status.content && status.content.includes(npub)) {
+    if (typeof status?.content === 'string' && status.content.includes(npub)) {
       return { verified: true }
     }
 
