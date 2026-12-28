@@ -229,11 +229,14 @@ describe('a Mastodon server that stops answering', () => {
     expect(await check(env)).toMatchObject({ code: 'temporarily_unavailable' })
   })
 
-  it('still returns the answer and reports a reset that neither key can save', async () => {
+  // The one gap in the reset: with both writes refused, nothing records that
+  // the check was answered. This pins what happens next, so a change to it is
+  // a decision and not an accident.
+  it('counts the old days again if neither reset write was saved, until the next answered check', async () => {
     const { env, kv } = createEnv()
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     serverUnreachable()
-    await unansweredOnDays(env, [1])
+    await unansweredOnDays(env, range(1, 6))
     kv.delete.mockRejectedValueOnce(new Error('record delete failed'))
     const put = kv.put.getMockImplementation()!
     kv.put.mockImplementation(async (key, value, opts) => {
@@ -241,9 +244,24 @@ describe('a Mastodon server that stops answering', () => {
       return put(key, value, opts)
     })
     serverHasThePost()
-    onDay(2)
+    onDay(7)
+    // The person still gets the answer, and the failed reset is logged.
     expect(await check(env)).toMatchObject({ verified: true, cached: false })
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/clearing .*unanswered days/i), expect.any(Error))
+    kv.put.mockImplementation(put)
+
+    // Storage works again and the verified answer has expired.
+    serverUnreachable()
+    onDay(9)
+    expect(await check(env)).toMatchObject({ verified: false, error: FAILED, cached: false })
+
+    // The next answered check verifies the claim and clears the count.
+    serverHasThePost()
+    onDay(9, 11)
+    expect(await check(env)).toMatchObject({ verified: true, cached: false })
+    serverUnreachable()
+    onDay(11)
+    expect(await check(env)).toMatchObject({ code: 'temporarily_unavailable', cached: false })
   })
 
   it('still verifies when the record of unanswered days can\'t be cleared', async () => {
