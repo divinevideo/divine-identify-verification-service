@@ -1,6 +1,6 @@
 # Divine Confirmation: hand-off
 
-Status as of 2026-12-28. Code references are to main at `c554dfc`. This is the document to pick the work up from: what Confirmation is, what is live, what is merged but not released, and the remaining steps in order, each with what blocks it, where it lives and how to check it is done. Where something is undecided, it says so.
+Status as of 2026-12-31. Code references are to main at `c554dfc`. This is the document to pick the work up from: what Confirmation is, what is live, what is merged but not released, and the remaining steps in order, each with what blocks it, where it lives and how to check it is done. Where something is undecided, it says so.
 
 **Responses welcome.** Comment on #159, which tracks the rollout.
 
@@ -22,7 +22,7 @@ Status as of 2026-12-28. Code references are to main at `c554dfc`. This is the d
 - **Bluesky account check (#189, #191).** A Bluesky link stops counting once its account is deleted, deactivated, suspended or taken down. A handle that moved can still be proven with a proof post.
 - **Keep Bluesky links until unlinked (#193).**
 - **X sign-in is on.** `/platforms` offers it, with a 30-day lifetime. #78, which tracks that decision, is still open.
-- **Built, but off:** a check that a signed-in X account still exists (#206), which needs an X app-only credential and a budget decision (#173); and Instagram sign-in for professional accounts (#209), which needs Meta's approval, credentials and `INSTAGRAM_OAUTH_ENABLED`. TikTok sign-in is off until its production review passes (#39), and YouTube is off (#87).
+- **Built, but off:** a check that a signed-in X account still exists (#206), which needs an X app-only credential and a budget decision (#173); and Instagram sign-in for professional accounts (#209), which needs Meta's approval, credentials and `INSTAGRAM_OAUTH_ENABLED`. TikTok sign-in is off until its production review passes (#39), and YouTube is off (#87). Before TikTok or YouTube sign-in is turned on, check the account-check decisions recorded on #173.
 
 **Merged in the verifier, not deployed:**
 - **`confirmed` on verified claims (#218).** `/verify` answers say whether the account has Confirmation, which the Confirmed checkmark reads. It works with the gate off, and is left out when the access check can't answer.
@@ -34,10 +34,11 @@ Status as of 2026-12-28. Code references are to main at `c554dfc`. This is the d
 
 **In the Divine app:**
 - **In 1.0.48:** the purchase screen (divine-mobile #11884), behind the `confirmationSignIn` flag, which is off unless a build sets `FF_CONFIRMATION_SIGN_IN`; and unlinking with one signer prompt (#12235).
-- **Merged after 1.0.48:** the Confirmed checkmark and Linked accounts on profiles (#12673, #12682), and a reminder to people who move from Confirmation to Supporter to cancel the separate subscription.
-- **Check this first:** 1.0.48's release notes say people can buy Confirmation in the app, while the purchase screen's own PR says the product isn't on sale and the flag stays off. Confirm which is true for that build; the flag comes from the release build's settings, not the repository. On 2026-12-28 the U.S. App Store still offered 1.0.45, which has no purchase screen.
+- **In 1.0.50** (on GitHub since 2026-12-28): the Confirmed checkmark and Linked accounts on profiles (#12673). On other people's profiles it reads only public Supporter status.
+- **In 1.0.53** (on GitHub since 2026-12-30): reading `confirmed` from the verifier for other people's profiles, and a reminder to people who move from Confirmation to Supporter to cancel the separate subscription (#12682).
+- **The flag is off in 1.0.48, 1.0.50 and 1.0.53.** 1.0.48's release notes say people can buy Confirmation in the app, but the store builds can't show the purchase screen: `codemagic.yaml` passes them a fixed list of settings, and `FF_CONFIRMATION_SIGN_IN` isn't one of them. On 2026-12-31 the U.S. App Store offered 1.0.52.
 
-**On divine.video:** unlinking clears the verifier's record (divine-web #775), and the privacy policy covers linked accounts and purchases (#813, corrected in #938). Not built yet: the Confirmed checkmark. The decision covers the web too, but divine.video doesn't read `confirmed` and shows linked accounts without it.
+**On divine.video:** unlinking clears the verifier's record (divine-web #775), and the privacy policy covers proof posts, linking Bluesky by signing in, and Supporter purchases (#813, corrected in #938). Not built yet: the Confirmed checkmark. The decision covers the web too, but divine.video doesn't read `confirmed` and shows linked accounts without it.
 
 **Decided** (divine-supporters #22): the price; that Confirmation is an annual subscription separate from Supporter; that proof posts stay free; and what happens to existing links and on a lapse. The product exists in both stores as `divine.confirmation.annual`. When this was written it wasn't recorded as on sale in either.
 
@@ -45,17 +46,17 @@ Status as of 2026-12-28. Code references are to main at `c554dfc`. This is the d
 
 Each step names what blocks it, where it lives, and how to tell it is done. Steps 1 to 3 can run in parallel.
 
-**1. Deploy the verifier with #218.** Nothing blocks it. Deploys are by hand: the automatic deploy workflow (#165) is merged but not switched on (#153). Until this is live, `/verify` answers carry no `confirmed`, which the app's Confirmed checkmark reads for other people's profiles (divine-mobile #12682), so someone who bought Confirmation alone may not show one to others. *Check:* `/health` answers with `confirmation_gate` still `off`, and `POST /verify/single` for a verified claim includes `confirmed`.
+**1. Deploy the verifier with #218.** **Before deploying, update the privacy policy** to describe what the Confirmed checkmark makes public, including for Supporters. It also needs to cover signing in with X, and each other service before its sign-in opens (see "Platform reviews"). Deploys are by hand: the automatic deploy workflow (#165) is merged but not switched on (#153). Until this is live, `/verify` answers carry no `confirmed`, which the app's Confirmed checkmark reads for other people's profiles (divine-mobile #12682, in 1.0.53), so someone who bought Confirmation alone may not show one to others. *Check:* `/health` answers with `confirmation_gate` still `off`, and `POST /verify/single` for a verified claim includes `confirmed`. `/health` doesn't show which commit is live, so `confirmed` is the real test. If it's missing from a verified claim, either the deploy didn't take or the access check couldn't answer; a signed `GET /auth/confirmation-access` tells you which.
 
 **2. Check a "yes".** From an account that is a Supporter, a signed `GET /auth/confirmation-access` answers `{"access":"yes"}`. Only the "no" has been checked live.
 
 **3. Get the app release ready.** In divine-mobile:
-- **Use the account's own `signin_requires`.** The app reads and stores it (`signInRequiresConfirmation` in `identity_claims_repository.dart`), but no screen uses it: `confirmationSignInRequired` in `confirmation_requirement.dart` still looks only at `/platforms`, which reports the requirement only while the gate is on. Until this is wired up, a listed reviewer account sees plain sign-in first, and meets the offer only after signing in and being refused at confirm. It should be in the release the stores review, so the reviewer sees the offer up front.
+- **Use the account's own `signin_requires`.** The app reads and stores it (`signInRequiresConfirmation` in `identity_claims_repository.dart`), but no screen uses it: `confirmationSignInRequired` in `confirmation_requirement.dart` still looks only at `/platforms`, which reports the requirement only while the gate is on. Until this is wired up, on the linking screens a listed reviewer account sees plain sign-in first, and meets the offer only after signing in and being refused at confirm. It should be in the release the stores review, so the reviewer sees the offer up front.
 - **Bring back "Needs Confirmation".** The app shows it only for the code `signin_needs_confirmation` (`sign_in_lapse.dart`), which the verifier stopped sending in #197. Until the app works it out another way, such as from the account's own access answer, a lapsed Confirmation reads as an expired sign-in, and signing in again is refused. The store review doesn't need this, but it's worth having before the gate goes on.
-- **Test a purchase and a restore in each store.** *Check:* a test purchase of Confirmation alone makes the access answer `"yes"`, and doesn't make the account a Supporter.
-- **Ship it with `FF_CONFIRMATION_SIGN_IN` on**, while the production gate stays off. That is safe on every build: `/auth/confirm` refuses nobody for Confirmation unless the gate is on or the account is listed (`src/routes/signin-confirm.ts`).
+- **Test a purchase and a restore in each store.** On Google Play, activate the annual base plan first, because a draft plan can't be bought. No released build shows the purchase screen while the flag is off, so use a build with it on. *Check:* a test purchase of Confirmation alone makes the access answer `"yes"`, and doesn't make the account a Supporter.
+- **Ship it with `FF_CONFIRMATION_SIGN_IN` on**, while the production gate stays off. This needs a change to `codemagic.yaml`: add the flag to the settings written for store builds ("Write Shorebird dart-defines"). Setting it only in Codemagic's environment does nothing. No sign-in is refused because of it: `/auth/confirm` refuses nobody for Confirmation unless the gate is on or the account is listed (`src/routes/signin-confirm.ts`). It does mean people can buy Confirmation before the gate is on, from the Confirmed checkmark on someone else's profile, once the products are on sale. See question 7.
 
-**4. Store review of that release.** List each store reviewer's test account in `CONFIRMATION_REQUIRED` (lowercase hex pubkeys). Use fresh accounts with no sign-in links, because links saved before an account is listed keep counting. Blocked on step 3. The Apple subscription is submitted with that app version, and the Google Play plan has to be activated. *Check:* before submitting, one listed account goes the whole way: refused without Confirmation, buys it, then confirms a sign-in. What else exists, and why it falls short for a store reviewer:
+**4. Store review of that release.** List each store reviewer's test account in `CONFIRMATION_REQUIRED` (lowercase hex pubkeys). Use fresh accounts with no sign-in links, because links saved before an account is listed keep counting. Blocked on step 3. The Apple subscription is submitted with that app version, and the Google Play plan is already active from step 3. *Check:* before submitting, one listed account goes the whole way: refused without Confirmation, buys it, then confirms a sign-in. What else exists, and why it falls short for a store reviewer:
 - **The developer setting** "Act as if Confirmation is required" (divine-mobile #11414) reaches the card and the purchase screen, but the verifier still approves every sign-in, so the refusal sheet stays out of reach.
 - **The tester list** (`CONFIRMATION_TESTERS`) works the wrong way round: a tester gets "yes" (`src/oauth/confirmation-access.ts`), so the app never shows them the offer.
 - **No staging verifier:** store builds talk to the production verifier (`productionVerifierBaseUrl` in divine-mobile's `environment_config.dart`), and `wrangler.toml` defines no other environment.
@@ -91,7 +92,7 @@ The waiting period for older Bluesky links is over: it ran to 2026-12-23, 30 day
 **The gate.** Accounts listed in `CONFIRMATION_REQUIRED` (#197) always need Confirmation. Everything in this document about the gate being off, in shadow or on describes everyone else.
 - When someone confirms a new sign-in link, the verifier asks "does this account have Confirmation?". If not, it refuses with a clear code. If the access check is down, it refuses with a retry code.
 - When a badge is shown, only links saved while the gate was on are checked. A lapsed Confirmation stops those links counting, and renewing restores them without signing in again. If the access check is down, existing links keep counting.
-- `/platforms` reports the requirement only while the gate is on, so apps show the offer only then.
+- `/platforms` reports the requirement only while the gate is on, so the app's sign-in screens show the offer only then. With the flag on, the Confirmed checkmark on someone else's profile also links to the purchase screen, whatever the gate says (divine-mobile #12682).
 
 **Bluesky links that last until unlinked.**
 - Only confirmed links saved with the account's DID are kept. X, YouTube and TikTok keep 30 days, and so does a Bluesky link without its DID, because it can't be checked against the account.
@@ -121,7 +122,7 @@ How review goes for each platform, from each platform's own documentation (read 
 - **A reviewer has to be able to reach the sign-in.** Meta: "If we are unable to access your app to test it, your entire submission will be rejected." Apple asks for a demo account that doesn't expire. Each review gets its own test Divine account and written steps from opening the app (or the verifier page) to finishing the sign-in.
 - **Run them while the gate is off, where possible.** Then a reviewer reaches sign-in directly. Once the gate is on, each sign-in reviewer's test account (Google, TikTok, Meta) goes on the verifier's tester list (`CONFIRMATION_TESTERS`). Not the store reviewers': a tester gets "yes" from the access check, so the app shows them plain sign-in and never the offer, and they couldn't reach the purchase. How a store reviewer reaches the offer while the gate is off, and buys it, is step 4.
 - **The verifier's web page is the surface to show** for TikTok and Instagram. Instagram Login supports only web and mobile web, and TikTok's submission already uses the verifier page.
-- **The privacy policy is live.** Google, TikTok and Meta all need a privacy policy URL that covers what we read. divine.video/privacy covers account linking and purchases since divine-web #813 and #938. Re-read it against what each submission asks for.
+- **The privacy policy is live, but needs an update before each submission.** Google, TikTok and Meta all need a privacy policy URL that covers what we read. divine.video/privacy covers proof posts, linking Bluesky by signing in, and Supporter purchases (divine-web #813 and #938). It doesn't yet describe signing in with X, YouTube, TikTok or Instagram, or buying Confirmation on its own. Add X now, because its sign-in is on. Add each other service before submitting it, and Confirmation before the store review.
 
 | Platform | Review | Lead time |
 |---|---|---|
@@ -167,7 +168,7 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 
 [App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/), [Play Payments policy](https://support.google.com/googleplay/android-developer/answer/10281818)
 
-**Order, by lead time.** Start Meta Business Verification first, then Google's verification, then TikTok. The privacy policy they all read is live. The store review goes with the app release that carries the purchase (steps 3 and 4).
+**Order, by lead time.** Start Meta Business Verification first, then Google's verification, then TikTok. Each submission needs its service added to the privacy policy first. The store review goes with the app release that carries the purchase (steps 3 and 4).
 
 ## Questions
 
@@ -183,6 +184,7 @@ Not confirmed: review time and common rejections. Before submitting, the drafted
 4. **Does YouTube sign-in (#87) use the Google Cloud project Sign in with Google already uses (divine-mobile #11396), or its own?** One project means people see one Divine app on Google's consent screen, but YouTube's scope would put that project through Google's sensitive-scope verification (branding, domains, demo video), which plain sign-in doesn't need.
 5. **How many people need a build with the flag on before the gate goes on, and where is that read?** The verifier can't see app versions, so it would come from the stores' own figures or the app's analytics. Whatever the threshold, anyone still on an older build then gets a refusal with no way to buy, though proof posts still work.
 6. **Should the verifier's web page offer Confirmation when it refuses a sign-in?** Today it shows the refusal and points to proof posts, with no way to buy.
+7. **Should people be able to buy Confirmation before the gate is on?** With the flag on, the Confirmed checkmark on someone else's profile links to the purchase screen (step 3). If not, that button needs to follow the gate too.
 
 ## What would change this plan
 
